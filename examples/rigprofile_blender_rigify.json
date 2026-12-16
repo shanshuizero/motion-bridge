@@ -1,0 +1,120 @@
+{
+  "profile_id": "blender.rigify.reference_body_male_170@1.1.0",
+  "version": "1.1.0",
+  "skeleton_profile_ref": "char.reference_body_male_170.cst1@1.0.0",
+  "created_utc": "2026-11-13T08:30:00Z",
+  "author": "motion-bridge",
+  "target_dcc": "blender",
+  "dcc_version_range": "5.1",
+  "target_rig": {
+    "name": "rig",
+    "rig_type": "rigify",
+    "root_node": "rig",
+    "unit_scale_to_m": 1.0,
+    "bone_orientation": {
+      "bone_axis": "Y",
+      "up_axis": "Z",
+      "roll_reference": "metarig",
+      "note": "Rigify 骨骼沿 +Y；绑定为 A-pose（贴合网格），非 T-pose。导出 FBX 时 Y-up。"
+    },
+    "rest_pose_hash": "TBD_AFTER_CALIBRATION",
+    "finger_support": false,
+    "face_support": false
+  },
+  "skeleton_template_id": "CST-1.0",
+  "joint_map": [
+    { "cst_joint": "motion_root", "target": { "node": "root", "attribute": "location", "channel": "both", "space": "world", "role": "driver", "confidence": 0.9 } },
+    { "cst_joint": "Hips", "target": { "node": "torso", "attribute": "location", "channel": "both", "space": "world", "role": "deform", "confidence": 0.85, "fallback": "hips" } },
+    { "cst_joint": "Spine1", "target": { "node": "spine_fk", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Spine2", "target": { "node": "spine_fk.001", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Spine3", "target": { "node": "spine_fk.002", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.85, "fallback": "chest" } },
+    { "cst_joint": "Neck", "target": { "node": "neck", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Head", "target": { "node": "head", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Clavicle_L", "target": { "node": "shoulder.L", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "UpperArm_L", "target": { "node": "upper_arm_fk.L", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "LowerArm_L", "target": { "node": "forearm_fk.L", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Hand_L", "target": { "node": "hand_fk.L", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Clavicle_R", "target": { "node": "shoulder.R", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "UpperArm_R", "target": { "node": "upper_arm_fk.R", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "LowerArm_R", "target": { "node": "forearm_fk.R", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Hand_R", "target": { "node": "hand_fk.R", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Thigh_L", "target": { "node": "thigh_fk.L", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Calf_L", "target": { "node": "shin_fk.L", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Foot_L", "target": { "node": "foot_fk.L", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.85 } },
+    { "cst_joint": "Ball_L", "target": { "node": "toe_fk.L", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.85 } },
+    { "cst_joint": "Thigh_R", "target": { "node": "thigh_fk.R", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Calf_R", "target": { "node": "shin_fk.R", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.9 } },
+    { "cst_joint": "Foot_R", "target": { "node": "foot_fk.R", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.85 } },
+    { "cst_joint": "Ball_R", "target": { "node": "toe_fk.R", "attribute": "rotation_quaternion", "role": "deform", "confidence": 0.85 } }
+  ],
+  "chain_resampling": [
+    {
+      "cst_chain": ["Spine1", "Spine2", "Spine3"],
+      "target_chain": ["spine_fk", "spine_fk.001", "spine_fk.002", "spine_fk.003"],
+      "method": "length_parameterized"
+    }
+  ],
+  "foot_control": {
+    "mode": "reverse_foot",
+    "pivot_order": ["heel", "ball", "toe"],
+    "controls": {
+      "ankle": "foot_ik.L",
+      "heel": "foot_heel_ik.L",
+      "ball": "toe_ik.L",
+      "toe": "toe_ik.L",
+      "pivot": "foot_spin_ik.L",
+      "knee_pole": "thigh_ik.L"
+    },
+    "roll_attributes": [
+      { "name": "foot_roll", "pivot": "ball", "range_deg": [-30, 60], "affects": ["foot_spin_ik.L"] }
+    ],
+    "inversion": {
+      "method": "reverse_chain",
+      "apply_on": "bake",
+      "notes": "Blender 5.1 / Rigify 的脚部为 pivot 控制：foot_spin_ik 负责脚掌旋转枢轴、foot_heel_ik 负责脚跟枢轴、toe_ik 负责脚尖；不是经典反向骨链，按 heel/ball/toe 三点语义反解。左右对称，R 侧同名替换 .R。"
+    },
+    "synthesized": ["Heel_L", "Heel_R"],
+    "foot_bone_direction": "ankle→toe"
+  },
+  "layer": {
+    "name": "MB_retarget_{source}",
+    "blend_mode": "additive",
+    "default_weight": 1.0,
+    "weight_attribute": "MB_layer_weight",
+    "color": "00FFCC",
+    "group_by": "chain",
+    "style_param_slots": [
+      { "param_id": "energy", "attribute": "MB_energy", "min": -1, "max": 1, "default": 0 },
+      { "param_id": "snappiness", "attribute": "MB_snappiness", "min": -1, "max": 1, "default": 0 },
+      { "param_id": "impact", "attribute": "MB_impact", "min": -1, "max": 1, "default": 0 },
+      { "param_id": "morph_weight", "attribute": "MB_morph_weight", "min": 0, "max": 1, "default": 0.85 }
+    ]
+  },
+  "dcc_specific": {
+    "armature_object": "rig",
+    "nla_track_name": "MB_retarget",
+    "strip_blend_type": "ADD",
+    "strip_influence": 1.0,
+    "ik_fk_switches": {
+      "upper_arm_parent.L": "IK_FK",
+      "upper_arm_parent.R": "IK_FK",
+      "thigh_parent.L": "IK_FK",
+      "thigh_parent.R": "IK_FK",
+      "value_semantics": "0 = FK, 1 = IK（当前绑定为 FK 模式，写层默认走 FK 控制）"
+    },
+    "verify_required": true,
+    "control_names_verified_on": "2026-11-13, Blender 5.1.2 + Rigify bundled",
+    "notes": "控制骨清单来自 rig_control_inventory.py 实测：78 个控制骨、33 个 DEF、27 个 ORG、78 个 MCH；DEF-/ORG-/MCH- 不可 key。"
+  },
+  "validation": {
+    "expected_joint_count": 31,
+    "rest_pose_check": true,
+    "tolerance_deg": 0.5,
+    "known_issues": [
+      "绑定为 A-pose（非 T-pose）",
+      "手指/面部未绑（metarig 已删除对应骨）",
+      "自动权重为起点，肩/髋/膝过渡需手修",
+      "foot_spin_ik 的实际旋转轴需在 GUI 实测后填写 roll_attributes"
+    ]
+  }
+}

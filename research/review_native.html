@@ -1,0 +1,80 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="icon" href="data:,"><title>Motion Bridge 动画标注</title>
+<style>body{font:16px/1.55 "Microsoft YaHei",sans-serif;margin:20px auto;max-width:1200px;padding:0 16px;color:#142936}label{display:inline-grid;gap:3px;margin:5px}select,input,button,textarea{font:inherit;padding:4px}canvas{width:100%;background:#13202a}textarea{width:98%;height:13em}output{color:#06576d}h2{margin-bottom:.3em}</style>
+<h1>源动画审查</h1><label>动作 <select id="clip"></select></label><a id="fbx">打开源 FBX</a>
+<canvas id="view" width="1080" height="370"></canvas>
+<div><button id="play">播放</button><input type="range" id="frame" min="0" value="0" style="width:68%"><output id="time"></output></div>
+<p>左图观察 XY 平面，右图观察 ZY 平面。红色为左侧，蓝色为右侧。画面随骨盆平移。请在原 FBX 中核对地面、道具与真实挂接。</p>
+<label>审定者 <input id="name"></label><label>原录制组 <input id="recording"></label><label>演员编号（若有） <input id="actor"></label>
+<h2>帧段标注</h2><button id="begin">取当前帧为起点</button><button id="finish">取当前帧为最后一帧</button>
+<label>起点 <input type="number" min="0" id="start" value="0"></label><label>终点（不含） <input type="number" min="1" id="end" value="1"></label>
+<label>侧别 <select id="side"><option>L</option><option>R</option><option>both</option></select></label>
+<label>相位 <select id="phase"><option value="">未知</option><option value="air">离地</option><option value="heel">脚跟</option><option value="flat">全掌</option><option value="forefoot">前掌</option></select></label>
+<label>其他已确认值（JSON） <input id="values" value="{}" size="30"></label><button id="add">添加帧段</button>
+<p>未知项留空。可记录 slide、penetration、jitter、pole_flip、terminal_axis、rhythm、protected_event、clean 和 allow_sliding。0 表示确认没有，1 表示确认有。confidence 和 strength_cap 的范围为 0–1。</p>
+<h2>当前帧的空间方向</h2>
+<p>在源 FBX 中独立核对方向。按统一世界轴输入参照点到指向点的差向量。Y 向上，+Z 为前。膝肘极向量从端点连线指向中间关节。无法判定时留空。</p>
+<label>部位 <select id="axis"><option value="knee_pole">膝极向量</option><option value="elbow_pole">肘极向量</option><option value="sole_forward">脚跟指向脚尖</option><option value="sole_normal">足底向上法向</option><option value="palm_forward">手腕指向掌指根</option><option value="palm_normal">掌面法向</option></select></label>
+<label>X <input type="number" id="vx" step="any"></label><label>Y <input type="number" id="vy" step="any"></label><label>Z <input type="number" id="vz" step="any"></label>
+<label>观测依据 <input id="basis" placeholder="骨点、接触面或参考修正版"></label><button id="direction">记录当前帧方向</button>
+<h2>审查记录</h2><p>核对候选映射后点击确认。可直接在 JSON 中更正映射、标记缺失骨点、记录掌足参考轴、表面、标签来源和保护帧段。</p>
+<button id="mapping">采用当前候选映射</button><label>导入个人草稿 <input type="file" id="restore" accept=".json"></label>
+<textarea id="document" spellcheck="false"></textarea><button id="save">导出审定记录</button><output id="status"></output>
+<script src="QUEUE_FILE"></script><script>
+const el=id=>document.getElementById(id);
+const ctx=el("view").getContext("2d");
+let packet, row, timer, version=0, dirty=false;
+const editor=el("document"), menu=el("clip");
+const chains=[[0,1,2,3],[0,4,5,6,7,8],[6,9],[1,10,11,12]];
+queue.forEach((r,i)=>menu.add(new Option(r.category+" · "+r.source,i)));
+function setDocument(d){editor.value=JSON.stringify(d,null,2);dirty=true}
+function stop(){clearTimeout(timer);timer=null;el("play").textContent="播放"}
+function draw(){
+ if(!packet)return;
+ const f=Number(el("frame").value),p=packet.p[f],scale=packet.scale;
+ ctx.fillStyle="#13202a";ctx.fillRect(0,0,1080,370);
+ [0,2].forEach((axis,v)=>{
+ ctx.strokeStyle="#647986";ctx.beginPath();ctx.moveTo(v*540,342);ctx.lineTo(v*540+539,342);ctx.stroke();
+ for(let s=0;s<2;s++){
+ ctx.strokeStyle=s?"#66b5fa":"#fb8177";ctx.lineWidth=2;
+ const xy=j=>[v*540+270+(p[s][j][axis]-p[0][0][axis])*scale,342-(p[s][j][1]-packet.minY)*scale];
+ for(const chain of chains){let connect=false;ctx.beginPath();for(const j of chain){if(!packet.mask[s][j]){connect=false;continue}
+ const [x,y]=xy(j);if(connect)ctx.lineTo(x,y);else ctx.moveTo(x,y);connect=true}ctx.stroke()}
+ p[s].forEach((pt,j)=>{if(packet.mask[s][j]){const [x,y]=xy(j);ctx.fillStyle=ctx.strokeStyle;ctx.fillRect(x-2,y-2,4,4)}})}
+ }); el("time").value=f+" / "+(packet.p.length-1)+" · "+packet.t[f].toFixed(3)+" s";
+}
+async function select(){
+ stop();const token=++version;const next=queue[+menu.value];
+ if(dirty && row && !confirm("放弃此动作尚未导出的修改？")){menu.value=queue.indexOf(row);return}
+ row=next;packet=null;el("status").value="载入中";el("fbx").href=next.href;
+ const script=document.createElement("script");script.src="poses/"+next.sha256+".js";
+ script.onload=()=>{script.remove();if(token!==version)return;packet=window.reviewPacket;
+ el("frame").max=packet.p.length-1;el("frame").value=0;el("start").value=0;el("end").value=1;
+ const d=structuredClone(next.template);el("recording").value=d.recording||"";el("actor").value=d.actor||"";
+ setDocument(d);dirty=false;el("status").value="";draw()};
+ script.onerror=()=>{el("status").value="载入失败";script.remove()};document.head.appendChild(script)
+}
+function act(fn){try{fn();el("status").value=""}catch(e){el("status").value=e.message}}
+el("frame").oninput=draw;menu.onchange=select;editor.oninput=()=>dirty=true;
+el("begin").onclick=()=>el("start").value=el("frame").value;el("finish").onclick=()=>el("end").value=+el("frame").value+1;
+el("play").onclick=()=>{if(timer){stop();return}el("play").textContent="暂停";
+ function tick(){const f=+el("frame").value;el("frame").value=(f+1)%packet.t.length;draw();timer=setTimeout(tick,Math.max(4,1000*(packet.t[Math.min(f+1,packet.t.length-1)]-packet.t[f])))}tick()};
+el("add").onclick=()=>act(()=>{const d=JSON.parse(editor.value),a=+el("start").value,b=+el("end").value;
+ if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b<=a||b>d.frames)throw Error("检查半开帧段");
+ const values=JSON.parse(el("values").value);if(el("phase").value)values.phase=el("phase").value;
+ if(!Object.keys(values).length)throw Error("请选择至少一个观测项");d.intervals.push({start:a,end:b,side:el("side").value,values});setDocument(d)});
+el("mapping").onclick=()=>act(()=>{const d=JSON.parse(editor.value);d.skeleton.confirmed_mapping=row.mapping;setDocument(d)});
+el("direction").onclick=()=>act(()=>{
+ const d=JSON.parse(editor.value),frame=+el("frame").value,side=el("side").value,axis=el("axis").value,basis=el("basis").value.trim();
+ const xyz=["vx","vy","vz"].map(k=>el(k).valueAsNumber),length=Math.hypot(...xyz);
+ if(!packet||side==="both"||!Number.isFinite(length)||length<1e-8||!basis)throw Error("请选择单侧并填写方向分量与观测依据");
+ const sample={frame,side,axis,xyz:xyz.map(v=>v/length),basis};
+ const entries=d.directions||[];d.directions=entries.filter(r=>r.frame!==frame||r.side!==side||r.axis!==axis);
+ d.directions.push(sample);setDocument(d);stop()
+});
+el("restore").onchange=async e=>{const d=JSON.parse(await e.target.files[0].text());if(d.sha256!==row.sha256||d.assignment!==row.template.assignment){el("status").value="文件与当前审查任务不符";return}
+ setDocument(d);el("name").value=d.reviewer||"";el("recording").value=d.recording||"";el("actor").value=d.actor||""};
+el("save").onclick=()=>act(()=>{const d=JSON.parse(editor.value);if(!el("name").value.trim()||!el("recording").value.trim()||!d.skeleton.confirmed_mapping)throw Error("请填写审定者、录制组并核对映射");
+ d.status="confirmed";d.reviewer=el("name").value.trim();d.recording=el("recording").value.trim();d.actor=el("actor").value.trim()||null;
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:"application/json"}));a.download=d.sha256+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);dirty=false});
+select();
+</script></html>

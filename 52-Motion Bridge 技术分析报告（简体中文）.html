@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion Bridge 技术分析报告</title>
+<style>
+:root{color-scheme:light;--ink:#182530;--muted:#435465;--line:#ccd7df;--paper:#fff;--accent:#105556;--shade:#edf6f4}
+*{box-sizing:border-box}html{scroll-padding-top:20px}body{margin:0;background:#f2f5f7;color:var(--ink);font:16px/1.64 system-ui,"Microsoft YaHei",sans-serif}
+header,main,footer{padding:26px clamp(18px,5vw,60px)}header{background:#153439;color:#fff}header p{color:#dcebe8}
+h1,h2,h3{line-height:1.25}h1{font-size:clamp(2rem,5vw,3rem);margin:0 0 12px}h2{font-size:1.65rem;margin:0 0 16px;color:var(--accent)}h3{font-size:1.12rem;margin:24px 0 10px}
+p{margin:7px 0 14px}a{color:#135456;text-underline-offset:3px}a:focus-visible,summary:focus-visible{outline:3px solid #127b73;outline-offset:4px}
+.shell{max-width:1440px;margin:auto;background:var(--paper)}.layout{display:grid;grid-template-columns:240px minmax(0,1fr)}
+nav{border-right:1px solid var(--line);background:#f7fafb;padding:24px 18px}nav>div{position:sticky;top:18px}
+nav a{display:block;padding:5px 7px;margin:1px 0}nav a:hover{background:var(--shade)}.skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:white;padding:4px}
+section{padding:6px 0 26px;margin:0 0 20px;border-bottom:1px solid var(--line)}.src{margin:12px 0;color:var(--muted);font-size:.87rem}.src a{margin-right:12px;display:inline-block}.meta{font-size:.9rem}
+table{width:100%;border-collapse:collapse;margin:12px 0;line-height:1.52}caption{text-align:left;font-weight:650;margin-bottom:6px}th,td{padding:9px 11px;border:1px solid var(--line);vertical-align:top;text-align:left}
+thead th{background:var(--shade)}tbody th{background:#f7fafb}.scroll{overflow:auto}li{margin:4px 0}ul,ol{padding-left:24px}
+code{font: .88em ui-monospace,monospace;overflow-wrap:anywhere}pre{background:#eef3f6;padding:12px;overflow:auto;line-height:1.5}
+.flow{padding:0;display:flex;gap:8px;flex-wrap:wrap;list-style:none}.flow li{padding:7px 11px;background:var(--shade);border:1px solid var(--line);border-radius:4px}.flow li+li::before{content:"→ ";color:var(--accent)}
+footer{background:#edf2f4}dt{font-weight:700}dd{margin:0 0 8px}
+@media(max-width:840px){.layout{display:block}nav{border-right:0;border-bottom:1px solid var(--line)}nav div{display:flex;flex-wrap:wrap;gap:3px}th,td{padding:7px}}
+@media print{body,header,footer{background:white;color:black}header p{color:black}.layout{display:block}nav,.skip{display:none}header,main,footer{padding:10px}a{color:black}h2,h3{break-after:avoid}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<a href="#content" class="skip">跳转到正文</a>
+<div class="shell">
+<header>
+  <p class="meta">技术报告 · 2026 年 11 月 30 日</p>
+  <h1>Motion Bridge</h1>
+  <p>当前功能、实现原理与测试结果</p>
+</header>
+<div class="layout">
+<nav aria-label="目录"><div>
+  <a href="#scope">01 范围与状态</a>
+  <a href="#runtime">02 架构与运行环境</a>
+  <a href="#input">03 文件读取与骨架映射</a>
+  <a href="#reference">04 标准骨架与 T-pose</a>
+  <a href="#evidence">05 运动证据</a>
+  <a href="#solve">06 V2 动作重定向</a>
+  <a href="#records">07 数据与输出</a>
+  <a href="#editing">08 预览与编辑</a>
+  <a href="#dcc">09 DCC 控制器写回</a>
+  <a href="#cli">10 命令行功能</a>
+  <a href="#tests">11 测试与限制</a>
+  <a href="#operate">12 操作步骤</a>
+  <a href="#terms">13 术语与写作规则</a>
+</div></nav>
+<main id="content">
+<section id="scope">
+<h2>01 范围与状态</h2>
+<p>Motion Bridge 在关节名称、参考轴和骨长可能不同的双足骨架之间传递动作。</p>
+<p>桌面工作台使用 V2 统一双足骨架作为中间载体。</p>
+<p>MetaHuman 命令行流程使用独立的参考骨架包。</p>
+<p>两条流程都使用标准骨架模板（CST）的关节槽位。</p>
+<p>数字内容创作软件（DCC）通过连接器接收目标控制轨道。</p>
+<ol class="flow" aria-label="桌面工作流">
+<li>源文件</li><li>骨架映射</li><li>运动证据</li><li>V2 求解</li><li>姿势编辑</li><li>目标求解</li><li>DCC 写回与回读</li>
+</ol>
+<div class="scroll"><table>
+<caption>当前功能概览</caption>
+<thead><tr><th scope="col">模块</th><th scope="col">当前功能</th><th scope="col">验证状态</th></tr></thead>
+<tbody>
+<tr><th scope="row">桌面工作台</th><td>工作台读取 FBX、BVH、GLB 和 glTF。</td><td>测试覆盖导入、映射、编辑和双单位 FBX 导出。</td></tr>
+<tr><th scope="row">Maya 与 Blaze</th><td>连接器写入原生 FK、IK、极向量和切换曲线。</td><td>测试覆盖四肢和两个切换方向。</td></tr>
+<tr><th scope="row">Blender 与 Rigify</th><td>连接器创建 Action 和 NLA 轨道。</td><td>当前样例的姿势误差超出阈值。</td></tr>
+<tr><th scope="row">3ds Max 与 Biped</th><td>连接器创建原生 Biped 层来写入 FK 动画。</td><td>当前样例的姿势误差超出阈值。</td></tr>
+<tr><th scope="row">FBX SDK 命令</th><td>命令行工具构建参考骨架包。它也执行动作库编辑任务。</td><td>测试覆盖 take 时基、绑定数据和样例变形。</td></tr>
+<tr><th scope="row">评估工具</th><td>评估工具衡量映射、运动证据和目标姿势的质量。</td><td>发布前需要补足独立标注的覆盖范围。</td></tr>
+</tbody></table></div>
+<p class="src"><a href="49-Motion%20Bridge产品版实施与校验记录.md">产品测试记录</a><a href="product/workflow.py">工作台流程源码</a><a href="fbxpipe/cli.py">FBX 命令源码</a></p>
+</section>
+
+<section id="runtime">
+<h2>02 架构与运行环境</h2>
+<h3>进程分工</h3>
+<ul>
+<li>Tauri 2 使用 Microsoft Edge WebView2 打开桌面窗口。</li>
+<li>React 和 TypeScript 管理映射、姿势编辑和任务状态。</li>
+<li>Three.js 显示源骨架、V2 骨架和目标骨架。</li>
+<li>Rust 管理文件选择、窗口创建和单实例启动。</li>
+<li>Rust 还通过独立进程启动 Python 服务。</li>
+<li>服务将 HTTP 接口绑定到 <code>127.0.0.1</code>。</li>
+<li>桌面端和连接器从 <code>connection.json</code> 读取服务地址。</li>
+<li>客户端在请求中携带 Bearer 令牌。</li>
+<li>服务为每个计算任务启动一个 Python 进程。</li>
+<li>服务将未完成的产物保存在暂存目录。</li>
+<li>计算进程成功后，服务发布结果目录。</li>
+<li>任务 API 报告进度。它也接收取消计算任务的请求。</li>
+<li>连接器通过长轮询接收 DCC 事件。</li>
+<li>各宿主在主线程执行场景命令。</li>
+</ul>
+<h3>本机运行环境与构建版本</h3>
+<div class="scroll"><table>
+<thead><tr><th scope="col">层级</th><th scope="col">本机记录</th></tr></thead>
+<tbody>
+<tr><th scope="row">操作系统</th><td>Windows 11 24H2，x64，内部版本 26100</td></tr>
+<tr><th scope="row">桌面端</th><td>Tauri 2.12.7、React 19.2.0、Three.js 0.185.0</td></tr>
+<tr><th scope="row">已安装的求解环境</th><td>Python 3.10.20、FBX SDK Python 绑定 2020.3.9、NumPy 1.26.4、pygltflib 1.16.5</td></tr>
+<tr><th scope="row">构建工具</th><td>Rust 1.100.0、MSVC x64、Windows SDK、Node.js、npm</td></tr>
+<tr><th scope="row">宿主测试环境</th><td>Maya 2025.3.2、Blender 5.1.2、3ds Max 2024.2.11</td></tr>
+</tbody></table></div>
+<p>核对结果显示，已安装的读取、求解、重定向、服务和 Maya 适配器模块与项目源码一致。</p>
+<p>本机最新构建包含新的骨架根节点选择提示。</p>
+<p>已安装的可执行文件与该构建的哈希不同。</p>
+<p>更新后的已安装引擎可以为所报告的 MetaHuman 文件选择主体骨架分支。</p>
+<p>Windows 将默认任务目录放在 <code>%LOCALAPPDATA%\Motion Bridge\projects</code> 下。</p>
+<p>引擎安装包包含参考 FBX、骨架定义和本地模型文件。</p>
+<p class="src"><a href="desktop/src-tauri/src/main.rs">Rust 进程管理</a><a href="desktop/package.json">前端依赖版本</a><a href="desktop/rust-toolchain.toml">Rust 版本</a><a href="product/service.py">服务与任务生命周期</a><a href="product/connection.py">连接器通信</a><a href="../work/mb-fbx-multi-root/verification.json">安装引擎核验</a></p>
+</section>
+
+<section id="input">
+<h2>03 文件读取与骨架映射</h2>
+<h3>文件读取器</h3>
+<div class="scroll"><table>
+<thead><tr><th scope="col">输入</th><th scope="col">读取方法</th></tr></thead>
+<tbody>
+<tr><th scope="row">FBX</th><td>SDK 按源动画栈的时间刻度求值变换。读取器将场景轴向和长度单位转换到统一空间。</td></tr>
+<tr><th scope="row">BVH</th><td>读取器按文件中的通道顺序和帧间隔解析动画。用户指定长度单位和向上轴。</td></tr>
+<tr><th scope="row">GLB 或 glTF</th><td>读取器解析蒙皮和动画的访问器。它支持稀疏数据及 STEP、LINEAR 和 CUBICSPLINE 插值。</td></tr>
+<tr><th scope="row">时间</th><td>工作台保留 FBX take 的起始时刻。glTF 读取器使用秒作为时间单位。它默认按每秒 30 个样本采样。</td></tr>
+</tbody></table></div>
+<h3>FBX 骨架分支选择</h3>
+<p>FBX SDK 的骨架列表可能包含网格组节点。</p>
+<p>工作台统计每个骨架根节点下的关节数。</p>
+<p>当唯一的大分支包含可命名识别的完整人体骨架时，工作台选中该分支。</p>
+<p>当前规则将包含五个或更少关节的分支视为小分支。</p>
+<p>如果有两个大分支，工作台会要求用户选择。</p>
+<p>工作台优先采用用户指定的分支。</p>
+<p>旧版桌面端等待用户选择根节点时，映射视图可能显示为空。</p>
+<p>当前界面在需要选择时列出可用的根节点。</p>
+<p>此前报告的空视图对应 <code>1B_BaseCatch_Down_BackHand_Delay.fbx</code>。</p>
+<p>该 FBX 的 <code>root</code> 下包含 342 个关节。</p>
+<p>该 FBX 的 <code>export_geo_GRP</code> 下还包含三个静态节点。</p>
+<p>已安装的计算进程选中了 <code>root</code>。它按 30 fps 读取了全部 36 个样本。</p>
+<h3>关节槽位匹配</h3>
+<ol>
+<li>工作台先自动生成关节候选。</li>
+<li>如果本地排序器有兼容的模型，它会对候选打分。</li>
+<li>缺少模型文件时，工作台使用命名规则和关节链规则。</li>
+<li>排序器使用骨名、侧别、关节高度、局部偏移、层级深度和子关节数量。</li>
+<li>排序器还读取关节名称和父关节名称中的短字符序列。</li>
+<li>关节链规则检查祖先关系、侧别和槽位唯一性。</li>
+<li>命名规则区分运动根骨和骨盆。</li>
+<li>部分适配器允许大腿和骨盆共用一个载体关节。</li>
+<li>显式 VRM 标签覆盖对应槽位的自动匹配结果。</li>
+<li>工作台优先使用已确认的档案。</li>
+<li>骨架布局兼容时，工作台可以复用已确认的档案。</li>
+<li>工作台列出候选及分数，供用户复核。</li>
+<li>用户可以更换槽位匹配。用户也可以将有命名依据的匹配镜像到另一侧。</li>
+</ol>
+<p>排序器在 CPU 上拟合带正则化的线性模型。</p>
+<p>训练代码提高有标注关节的权重。</p>
+<p>训练代码平衡各骨架家族的数据。</p>
+<p>排序分数决定同一槽位的候选顺序。</p>
+<p>工作台使用关节链规则检查整套映射。</p>
+<p>后续求解可以使用用户确认的映射。</p>
+<p class="src"><a href="fbxpipe/readers.py">FBX 与 BVH 读取器</a><a href="fbxpipe/gltf.py">glTF 读取器</a><a href="product/workflow.py">骨架分支与档案选择</a><a href="rig_v2/mapping.py">排序器与关节链规则</a><a href="../work/mb-fbx-multi-root/verification.json">MetaHuman 分支测试</a></p>
+</section>
+
+<section id="reference">
+<h2>04 标准骨架与 T-pose</h2>
+<p>当前 V2 骨架的参考身高为 1.70 米。</p>
+<p>骨架定义包含 28 个关节、31 个标记点和 23 个代理网格。</p>
+<p>骨架定义还包含 26 条具名关节链。</p>
+<p>世界空间使用右手坐标系。</p>
+<p>Y 轴正向朝上。</p>
+<p>Z 轴正向朝前。</p>
+<p>X 轴正向指向角色左侧。</p>
+<p>地面的 Y 坐标为零。</p>
+<p>求解器使用米作为长度单位。四元数分量采用 <code>xyzw</code> 顺序。</p>
+<p>标准姿势的膝关节弯曲约六度。</p>
+<p>标准姿势的肘关节弯曲约 4.2 度。</p>
+<p>FBX 文件在 <code>PreRotation</code> 中存储静态关节轴向。</p>
+<p>关节偏移确定骨长和挂接点。</p>
+<p>手掌、脚底、脚跟、前脚掌和脚趾标记点为朝向和接触检查提供几何依据。</p>
+<p>求解器用脚部代理网格检测地面接触。</p>
+<h3>源骨架参考姿势校准</h3>
+<ul>
+<li>工作台显示源骨架的原始姿势和校准后的 T-pose。</li>
+<li>校准过程调整源骨架的局部旋转。</li>
+<li>校准过程保留源骨架的关节偏移。</li>
+<li>若指根样本有效，校准程序用这些样本拟合手掌坐标系。</li>
+<li>校准程序使用位置较低且移动缓慢的前脚掌样本拟合脚底坐标系。</li>
+<li>地面证据不足时，校准程序可使用脚趾宽度和参考脚部俯仰角。</li>
+<li>预览以 V2 参考姿势为基准测量手脚的对位误差。</li>
+<li>档案保存 T-pose 局部旋转、末端轴向和校准所用的 take。</li>
+<li>档案还保存骨架拓扑和目标参考标识。</li>
+<li>兼容性检查核对关节名称、父子关系和对应关节的局部偏移。</li>
+</ul>
+<p>同一骨架的不同导出文件可能具有不同的初始旋转。</p>
+<p>档案兼容性检查允许这一差异。</p>
+<p>目标手掌或脚底轴向发生变化时，校准标识随之变化。</p>
+<p class="src"><a href="../base_joint/unified_biped_v2/rig.json">V2 骨架定义</a><a href="product/tpose.py">源骨架校准</a><a href="rig_v2/transfer.py">目标骨架加载</a><a href="../umf-data/motion-bridge-mapping-tpose-20261127/verification.json">档案复用测试</a></p>
+</section>
+
+<section id="evidence">
+<h2>05 运动证据</h2>
+<h3>坐标与变化率</h3>
+<p>提取器按原始采样时刻记录原生变换、姿势参考点和有效位。</p>
+<p>提取器测量各点在世界空间中的位置。</p>
+<p>提取器还在随骨盆和胸部移动的坐标系中测量各点位置。</p>
+<p>关节相对距离以腿长为尺度。</p>
+<p>时间一阶导数表示速度。</p>
+<p>时间二阶导数表示加速度。</p>
+<p>时间三阶导数表示加加速度（jerk）。</p>
+<p>关节链数据的变化率单位依次为 m/s、m/s² 和 m/s³。</p>
+<p>若相邻样本缺少有效数据，测量程序排除对应的导数。</p>
+<p>代码先对各有效区间内的周期角度解缠，再计算导数。</p>
+<p>高斯滤波器根据加速度和加加速度确定修正强度。</p>
+<p>滤波器以秒为时间单位。</p>
+<p>滤波器保护选定的动作峰值、动作断点和支撑区间边界。</p>
+<p>样本的时间距离越大，高斯权重越小。</p>
+<p>滤波器排除断点另一侧的样本。</p>
+<p>滤波器限制每条轨迹的修正距离。</p>
+<h3>关节链与角度</h3>
+<p>骨架按以下方式组织 26 条关节链。</p>
+<ul>
+<li>中轴包含五条链，覆盖躯干、躯干到颈部、胸部到头部、颈部到头部和面部朝向。</li>
+<li>每条手臂包含完整链、基础链和末端链。</li>
+<li>每条腿包含完整链、基础链和末端链。</li>
+<li>每只脚另设足部链、脚跟–脚踝–脚趾链和膝盖–脚踝–脚趾链。</li>
+<li>另外三条链分别描述双手、双脚和全身的关系。</li>
+</ul>
+<div class="scroll"><table>
+<thead><tr><th scope="col">关节链分组</th><th scope="col">关节与测量项</th></tr></thead>
+<tbody>
+<tr><th scope="row">躯干与头部</th><td>骨盆、脊柱、胸部、颈部和头部。求解器测量躯干倾斜和头部–颈部–胸部夹角。</td></tr>
+<tr><th scope="row">完整手臂链</th><td>锁骨、大臂、肘部、手腕和手掌。求解器测量伸展距离、屈曲角和手掌朝向。</td></tr>
+<tr><th scope="row">基础手臂链</th><td>大臂根部、肘部和手腕。三个点确定弯曲平面和带符号的极向量角。</td></tr>
+<tr><th scope="row">手臂末端链</th><td>前臂、手腕和手掌。这条链描述手部朝向。</td></tr>
+<tr><th scope="row">完整腿部链</th><td>大腿、膝盖、脚踝、前脚掌和脚趾。求解器测量腿的伸展程度。求解器也检测脚跟或脚趾的支撑。</td></tr>
+<tr><th scope="row">基础腿部链</th><td>大腿根部、膝盖和脚踝。三个点确定屈膝角和腿部弯曲平面。</td></tr>
+<tr><th scope="row">腿部末端与足部</th><td>膝盖、脚踝、脚趾和脚跟标记点用于计算脚底方向、脚部俯仰角和偏航角。</td></tr>
+<tr><th scope="row">全身链</th><td>骨盆、胸部、颈部、头部、肩部、手腕、髋部和脚踝共同描述全身姿势。</td></tr>
+<tr><th scope="row">双侧关系</th><td>描述器比较双手间距和双脚间距。</td></tr>
+</tbody></table></div>
+<p>姿势分析代码以三点中的中间点为顶点测量夹角。</p>
+<p>代码构造从中间点分别指向两个外侧点的向量。</p>
+<p>代码使用两条单位向量的点积求夹角。</p>
+<p>计算脚踝–大腿–骨盆的投影角时，XZ 平面投影去掉竖直分量。</p>
+<p>每侧还测量手腕–大臂–骨盆角和脚踝–大腿–胸部角。</p>
+<p>头部–骨盆–脚踝角描述单腿相对上半身的姿势。</p>
+<p>源骨架缺少脚趾末端时，脚趾–脚踝–膝盖角使用前脚掌点。</p>
+<p>代码可根据有效的脚底坐标系估算该角度。它对估算值使用较低权重。</p>
+<p>手臂和腿部的三点组合也记录屈肘角和屈膝角。</p>
+<p>对比报告记录源角度、校准后的目标角度、初始求解角度和最终角度。</p>
+<p>足部描述器在腿部弯曲平面内测量俯仰角和脚踝屈曲角。</p>
+<p>足部描述器在地面平面内测量脚掌朝向。</p>
+<p>提取器分别保留直接观测和估算的脚底坐标系。</p>
+<p>有效位标明每项测量可用的证据。</p>
+<p>对比程序对源动作和 V2 使用相同的采样时钟。</p>
+<p>只有两侧观测均有效时，对比程序才计算角度误差。</p>
+<p>节奏报告用相关系数比较同一采样时钟上的指定曲线。</p>
+<p>部分特征用于生成报告和执行检查。</p>
+<p>V2 求解器使用选定特征修正肢体和地面接触。</p>
+<p>目标求解器还使用加权的姿势夹角校准全身。</p>
+<p>关节链定义也列出后续任务，例如手与物体之间的相对接触。</p>
+<p class="src"><a href="fbxpipe/solver.py">运动证据提取</a><a href="fbxpipe/motion_analysis.py">运动描述器</a><a href="fbxpipe/posture.py">姿势三点角</a><a href="fbxpipe/foot_orientation.py">足部坐标系</a><a href="rig_v2/fk_intent.py">V2 滤波与证据使用</a></p>
+</section>
+
+<section id="solve">
+<h2>06 V2 动作重定向</h2>
+<h3>源动作回放与 FK 初解</h3>
+<ol>
+<li>计算进程检查已确认档案与解码后的骨架是否匹配。</li>
+<li>计算进程提取相对于源骨架的关节、肢体和全身数据。</li>
+<li>计算进程通过 FK、肢体 IK 和全身 IK 分别回放原生样本。</li>
+<li>计算进程以解码后的源样本为基准检查位置误差和旋转误差。</li>
+<li>计算进程根据共有槽位、当前骨段方向和校准轴向构建目标 FK。</li>
+<li>计算进程按目标腿长与源腿长的比值缩放行进位移。</li>
+<li>计算进程使未映射的目标关节保持参考局部旋转。</li>
+</ol>
+<p>源动作回放的误差上限为 1 毫米和 1 度。</p>
+<h3>IK、极向量与骨长</h3>
+<p>双骨 IK 求解器使用目标肢体的两段骨长。</p>
+<p>求解器计算中间关节相对两端点连线的垂直偏移。</p>
+<p>该偏移的方向给出观测极向量。</p>
+<p>求解器将可靠的极向量传递到新的端点连线对应的平面。</p>
+<p>实测弯曲量过小时，求解器使用目标参考平面。</p>
+<p>连续性规则限制极向量突变。</p>
+<p>肢体的最大可达距离取决于目标最小屈曲角。</p>
+<pre aria-label="最大可达距离公式">最大可达距离 = sqrt(a² + b² + 2ab cos(f))
+a 和 b 表示目标肢体的两段骨长。
+f 表示最小屈曲角。零度时肢体完全伸直。</pre>
+<p>当参考姿势的肢体完全伸直时，引擎使用三度作为最低屈曲保护值。</p>
+<h3>地面接触与最终姿势</h3>
+<ol>
+<li>引擎根据脚踝和前脚掌轨迹识别稳定支撑区间。</li>
+<li>源骨架缺少这些标记点时，引擎使用独立的足部推断流程。</li>
+<li>引擎使用脚部代理网格的最低点测量地面高度。</li>
+<li>引擎将支撑脚投影到地面。</li>
+<li>引擎先过滤过量的屈膝变化，再拟合腿部姿势。</li>
+<li>在通过检查的稳定支撑区间内，引擎锁定脚踝位置和朝向。</li>
+<li>必要时，引擎使用双腿共同的垂直可达区间调整骨盆高度。</li>
+<li>引擎在每个锁定区间的两端设置过渡。</li>
+<li>引擎将明显腾空的帧排除在已确认的支撑锁定区间之外。</li>
+<li>引擎将 <code>motion_root</code> 置于原点，并设为单位旋转。</li>
+<li>引擎将行进位移轨道转移到 <code>pelvis</code>。</li>
+</ol>
+<p>V2 求解器使用运动学约束。</p>
+<p>接触置信度取决于可用的测量数据。</p>
+<p>固定骨长和双脚同时锁定会限制可达姿势。</p>
+<p class="src"><a href="rig_v2/fk_intent.py">V2 第 6 版求解流程</a><a href="rig_v2/transfer.py">源动作回放、挂接与根骨锁定</a><a href="rig_v2/orientation.py">极向量连续性与末端朝向</a><a href="fbxpipe/alignment.py">双骨 IK</a><a href="../umf-data/motion-bridge-ankle-lock-20261127/ankle-lock-verification.json">脚踝锁定测试</a></p>
+</section>
+
+<section id="records">
+<h2>07 数据与输出</h2>
+<p>工作台将每条完成求解的 take 保存到任务结果目录。</p>
+<p>包清单记录源文件、take、时钟和模型哈希。</p>
+<p>包清单还记录 V2 定义哈希和求解流程版本。</p>
+<p>工作台动作包使用 <code>motion-bridge.motion-package@1</code> 规范。</p>
+<p>独立的 UMF 动作库写入器用 <code>1.3.0</code> 格式保存带时间戳的文档。</p>
+<div class="scroll"><table>
+<caption>工作台结果中的典型文件</caption>
+<thead><tr><th scope="col">产物</th><th scope="col">内容</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>profile.json</code>、<code>tpose.json</code></th><td>关节映射、源骨架参考姿势校准和对位数据。</td></tr>
+<tr><th scope="row"><code>take.umf/native.npz</code></th><td>源采样时刻、骨名、位置和旋转。</td></tr>
+<tr><th scope="row"><code>take.umf/solver.npz</code></th><td>原生控制数据、解剖参考空间控制数据、有效位、肢体平面和接触证据。</td></tr>
+<tr><th scope="row"><code>take.umf/v2.npz</code></th><td>相对参考姿势的局部旋转、根骨与骨盆平移、世界姿势和支撑标记。</td></tr>
+<tr><th scope="row"><code>chains.npz</code>、<code>motion.npz</code></th><td>take 包内的点轨迹、角度、变化率、掩码和身体局部空间测量。</td></tr>
+<tr><th scope="row"><code>take.umf/pose.npz</code>、<code>take.umf/motion.json</code></th><td>姿势拟合数组和源动作与 V2 的特征对比摘要。</td></tr>
+<tr><th scope="row"><code>leg-intent.npz</code>、<code>fk-ik-stages.npz</code></th><td>take 包内的支撑掩码、接触修正和中间求解阶段。</td></tr>
+<tr><th scope="row"><code>pose.npz</code>、<code>preview.json</code></th><td>任务姿势数据和工作台元数据。</td></tr>
+<tr><th scope="row"><code>source.f32</code>、<code>v2.f32</code>、<code>times.f64</code></th><td>视口使用的点轨迹和采样时钟。</td></tr>
+<tr><th scope="row"><code>motion.m.fbx</code>、<code>motion.cm.fbx</code></th><td>同一 V2 动画的米制和厘米制文件。</td></tr>
+<tr><th scope="row"><code>quality.json</code></th><td>求解指标、接触检查和 FBX 回读误差。</td></tr>
+<tr><th scope="row"><code>bake-plan.json</code>、<code>bake-plan.npz</code></th><td>DCC 绑定标识、源采样时刻和目标控制轨道。</td></tr>
+<tr><th scope="row"><code>writeback.json</code></th><td>宿主成功写入控制器后的记录。</td></tr>
+</tbody></table></div>
+<p>FBX 导出器将目标姿势写入标准骨架资产。</p>
+<p>源文件为 FBX 时，导出器使用源时间刻度。</p>
+<p>对其他格式，导出器将时间戳转换成 SDK 时间刻度。</p>
+<p>导出器写入骨盆平移。它让运动根骨保持参考姿势。</p>
+<p>SDK 重新打开各输出文件。它将回读结果与求解结果比较。</p>
+<p>SDK 回读衡量导出精度。</p>
+<p>姿势拟合指标衡量动作的姿态误差。脚部滑移指标衡量接触稳定性。</p>
+<p class="src"><a href="product/workflow.py">清单与 FBX 导出</a><a href="rig_v2/transfer.py">NPZ 字段与阶段记录</a><a href="fbxpipe/writer_full.py">FBX 写入器</a><a href="umf/io.py">UMF 格式版本</a></p>
+</section>
+
+<section id="editing">
+<h2>08 预览与编辑</h2>
+<p>映射窗口显示源骨架层级和对应的 CST 槽位。</p>
+<p>姿势窗口同时显示源骨架、V2 骨架和目标骨架。</p>
+<p>工作台从缓存的浮点数组读取视口数据。</p>
+<p>工作台使用时间戳数组播放动画和选择帧。</p>
+<p>视口可以显示局部轴、所选关节链和旋转操纵器。</p>
+<p>通道栏显示相对参考姿势的局部 XYZ 平移和旋转。</p>
+<p>工作台支持关节选择、环绕、平移、缩放和自动取景。</p>
+<p>曲线面板绘制所选关节的世界空间位置。</p>
+<h3>姿势修改</h3>
+<ul>
+<li>用户可在局部空间、父空间或世界空间旋转关节。</li>
+<li>IK 编辑可修改肢体末端或极向量偏移。</li>
+<li>用户可将修改应用到一个样本或一个采样区间。</li>
+<li>样本索引从零开始。区间不包含结束索引。</li>
+<li>用户可设定边缘过渡，使编辑权重在区间边界逐渐减小。</li>
+<li>引擎检查区间外的世界姿势是否保持原值。</li>
+<li>引擎检查未选关节的局部旋转是否保持原值。它也检查关节偏移。</li>
+<li>引擎将编辑保存为新结果，并记录父任务标识。</li>
+<li>版本控件允许用户选择较早或较晚的结果。</li>
+</ul>
+<p>桌面姿势编辑器支持逐关节 FK 修改和肢体 IK 修改。</p>
+<p>命令行动作库提供 take 拼接和风格参数。</p>
+<p class="src"><a href="desktop/src/main.tsx">工作台控件</a><a href="desktop/src/Viewport.tsx">视口</a><a href="product/workflow.py">动作编辑校验</a><a href="fbxpipe/edit.py">动作库编辑</a></p>
+</section>
+
+<section id="dcc">
+<h2>09 DCC 控制器写回</h2>
+<h3>目标求解</h3>
+<p>计算进程从姿势文件读取选定的 V2 版本。</p>
+<p>计算进程从该版本重新提取运动证据。</p>
+<p>目标求解使用工作台已编辑的动作。</p>
+<p>宿主采集目标参考位置、参考朝向和控制空间。</p>
+<p>计算进程使用目标自身的骨长和父子挂接关系。</p>
+<p>计算进程先执行全身 IK 求解。</p>
+<p>全身求解器用阻尼最小二乘法同时求解多个关节目标。</p>
+<p>求解器使用阻尼限制难解姿势附近的大幅变化。</p>
+<p>后续步骤调整身体姿势、足部接触和相关角度。</p>
+<p>目标求解和 V2 求解各有独立的入口。</p>
+<p>V2 接触测试为 V2 输出提供验证依据。</p>
+<p>每个目标角色都需要独立检查接触和姿势。</p>
+<h3>Maya 与 Blaze</h3>
+<ol>
+<li>Maya 连接器采集可唯一定位的 Blaze 节点及其可写通道。</li>
+<li>连接器记录父节点矩阵、旋转顺序、关节朝向和场景单位。</li>
+<li>计算进程在生成计划前检查绑定指纹。</li>
+<li>计算进程对等值的 JSON 数值生成相同的 Blaze 指纹。</li>
+<li>计算进程将目标关节变换转换成 FK 控制轨道。</li>
+<li>计算进程还生成 IK 末端、脚趾控制、肘部极向量和膝部极向量轨道。</li>
+<li>在切换模式下，计算进程生成阶梯插值的混合轨道。</li>
+<li>默认 IK 区间占样本序列中间的三分之一。</li>
+<li>宿主在写入前检查当前会话和场景。</li>
+<li>Maya 适配器使用当前父节点矩阵和偏移矩阵转换世界空间目标。</li>
+<li>Maya 适配器写入名为 <code>MotionBridge</code> 的覆盖动画层。</li>
+<li>Maya 适配器将首个源样本放在第 1 帧。</li>
+<li>Maya 适配器按场景当前时间单位转换其余样本时刻。</li>
+</ol>
+<p>Maya 写入器在写入期间暂停视口刷新。</p>
+<p>宿主在主线程完成场景写入。</p>
+<p>写入器报告关键帧、控制器和回读的处理进度。</p>
+<p>写入期间，服务忽略重复的应用请求。</p>
+<p>服务也忽略该会话传来的帧和关节选择更新。</p>
+<p>发生错误或用户取消时，Maya 通过撤销组恢复先前状态。</p>
+<p>写入器在烘焙后检查变形关节。</p>
+<p>写入器在每个切换样本比较两种控制模式。</p>
+<p>工作台可以移除自身创建的动画层。</p>
+<p>Maya 菜单可另存独立的 Maya ASCII 场景副本。</p>
+<p>计划生成完成后，工作台提供一组控制轨道。</p>
+<p>绑定指纹错误表示绑定数据未通过身份检查。</p>
+<p>应用完成后，Maya 生成动画层和回读记录。</p>
+<p>保存场景会生成独立的磁盘文件。</p>
+<h3>其他适配器</h3>
+<p>Rigify 适配器通过 Blender Action 和 NLA 写入控制骨。</p>
+<p>适配器从求值后的依赖图读取结果。</p>
+<p>Biped 适配器使用 <code>pymxs</code> 和 Biped 变换。</p>
+<p>Biped 适配器当前提供 FK 接口。</p>
+<p>Rigify 和 Biped 需要进一步校准目标骨架，才能达到当前回读阈值。</p>
+<p class="src"><a href="product/target.py">目标计划生成</a><a href="product/maya_connector.py">Maya 连接器</a><a href="product/maya_bake.py">Maya 动画层与回读</a><a href="product/blender_connector.py">Rigify 适配器</a><a href="product/max_connector.py">Biped 适配器</a><a href="../work/mb-maya-apply-progress/verification.json">写入与回滚测试</a></p>
+</section>
+
+<section id="cli">
+<h2>10 命令行功能</h2>
+<div class="scroll"><table>
+<thead><tr><th scope="col">命令组</th><th scope="col">功能</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>cst-info</code>、<code>profile</code></th><td>提取骨架槽位。构建源骨架档案。</td></tr>
+<tr><th scope="row"><code>build-standard</code></th><td>为 UMF 动作库构建 MetaHuman 参考包。</td></tr>
+<tr><th scope="row"><code>ingest</code>、<code>verify-solver</code></th><td>保存标准动作包。回放包内的源动作控制数据。</td></tr>
+<tr><th scope="row"><code>retarget</code>、<code>retarget-mesh</code></th><td>写入目标骨架动画。也可以将 take 写入带网格的目标场景。</td></tr>
+<tr><th scope="row"><code>apply</code></th><td>根据 JSON 任务新增、追加、替换或混合 take。</td></tr>
+<tr><th scope="row"><code>analyze</code></th><td>计算 UMF 风格报告。</td></tr>
+<tr><th scope="row"><code>inspect</code>、<code>preview</code></th><td>检查 FBX 输出。也可以保存对比图。</td></tr>
+<tr><th scope="row"><code>fbxpipe.cli batch</code></th><td>执行一组动作库入库和应用任务。</td></tr>
+<tr><th scope="row"><code>product.batch</code></th><td>对源文件或固定测试集批量运行工作台求解。</td></tr>
+<tr><th scope="row">服务端 <code>evaluate</code> 任务</th><td>通过任务 API 运行映射、运动证据或目标求解评估。</td></tr>
+</tbody></table></div>
+<h3>动作库编辑与风格</h3>
+<p>动作库编辑使用源采样区间、身体部位掩码和目标 take。</p>
+<p>默认时间策略保留源时长。</p>
+<p>时长适配选项将动作时长改为目标区间的长度。</p>
+<p>根运动策略支持保留目标轨道、对齐拼接点或传递源运动。</p>
+<p>写入器保存新的 FBX 副本、派生 UMF 文件和质量报告。</p>
+<p>风格分析器从有效动作样本计算躯干前倾和摆臂。</p>
+<p>分析器以臂长为单位测量摆臂幅度。</p>
+<p>编辑模块支持前倾、摆臂和步幅参数。</p>
+<p>步幅编辑需要传递运动根轨道。</p>
+<p>动作库根据关节运动计算这些参数。</p>
+<p>目标骨架提供体型比例所需的骨长。</p>
+<p>后续工作包括交互式体型编辑和基于训练模型的风格迁移。</p>
+<h3>批处理与模型评估</h3>
+<p>批处理程序根据输入和求解器指纹检查缓存产物。</p>
+<p>批处理程序分别报告基准、待复核和失败样例。</p>
+<p>映射评估器按骨架家族划分训练集、校准集和盲测集。</p>
+<p>映射评估器衡量精确率、覆盖率和关键槽位错误。</p>
+<p>运动证据评估器可以用已标注片段训练接触模型。</p>
+<p>运动证据评估器依据独立标注检查接触时刻和朝向。</p>
+<p>目标评估器使用外部接触区间衡量滑移和姿势质量。</p>
+<p>三项评估分别测试流程中的三个环节。</p>
+<p class="src"><a href="fbxpipe/cli.py">命令行选项</a><a href="fbxpipe/library.py">动作库与风格分析</a><a href="fbxpipe/edit.py">编辑掩码与参数</a><a href="product/batch.py">批处理程序</a><a href="product/evaluation.py">三种评估方法</a></p>
+</section>
+
+<section id="tests">
+<h2>11 测试与限制</h2>
+<div class="scroll"><table>
+<thead><tr><th scope="col">测试</th><th scope="col">实测结果</th><th scope="col">证据</th></tr></thead>
+<tbody>
+<tr><th scope="row">多根节点 MetaHuman FBX</th><td>计算进程选中了主体骨架分支。它为两种单位分别导出 36 个样本。</td><td><a href="../work/mb-fbx-multi-root/verification.json">分支测试</a></td></tr>
+<tr><th scope="row">T-pose 与档案复用</th><td>右脚踝对位误差从 142 毫米降到 12 毫米。第二条片段复用了已确认的档案。</td><td><a href="../umf-data/motion-bridge-mapping-tpose-20261127/verification.json">T-pose 测试</a></td></tr>
+<tr><th scope="row">倒走</th><td>在第 245–260 帧，左膝加加速度的均方根从 126.28 降到 85.35 m/s³。右膝从 165.22 降到 117.52 m/s³。求解后保留了六度的最小屈膝角。</td><td><a href="../umf-data/motion-bridge-backwards-walk-knee-settle-20261127/backwards_walk.verification.json">膝关节测试</a></td></tr>
+<tr><th scope="row">走入并坐下</th><td>求解器锁定左脚的 310 个样本。它锁定右脚的 305 个样本。在相同的对比区间内，两脚的滑移速度均方根均小于 0.003 毫米每秒。</td><td><a href="../umf-data/motion-bridge-ankle-lock-20261127/ankle-lock-verification.json">接触测试</a></td></tr>
+<tr><th scope="row">后空翻</th><td>求解器将全部 42 个腾空对比帧排除在刚性足锁区间之外。</td><td><a href="../umf-data/motion-bridge-ankle-lock-20261127/regression.json">腾空测试</a></td></tr>
+<tr><th scope="row">Blaze 场景保存</th><td>重新打开场景后，Maya 读到了全部 634 个样本。Maya 找到了 117 条动画曲线。八次四肢模式切换均通过同帧检查。烘焙检查测得的最大位置误差为 0.0081 毫米。</td><td><a href="../umf-data/motion-bridge-blaze-control-20261127/maya-writeback.json">Blaze 保存与回读</a></td></tr>
+<tr><th scope="row">Blaze 写入耗时</th><td>更新后，独立写入测试耗时约 9.88 秒。取消测试恢复了原有曲线。</td><td><a href="../work/mb-maya-apply-progress/verification.json">写入计时</a></td></tr>
+<tr><th scope="row">Rigify 样例</th><td>四个样本的最大位置误差为 87.97 毫米。最大方向误差为 12.29 度。</td><td><a href="../work/mb-product-smoke/blender-short-report.json">Rigify 报告</a></td></tr>
+<tr><th scope="row">Biped 样例</th><td>101 个样本的最大位置误差为 717.94 毫米。最大旋转误差为 179.37 度。</td><td><a href="../work/mb-product-smoke/max-fk-report.json">Biped 报告</a></td></tr>
+</tbody></table></div>
+<h3>历史数据与发布条件</h3>
+<p>历史动作库队列包含 15,193 个源文件。</p>
+<p>初次批处理发布了 15,061 组动作。</p>
+<p>恢复审查补充了 112 组样例。</p>
+<p>对比审查测量了 35 组配对样例。</p>
+<p>这些数字对应历史批次及其记录的求解器版本。</p>
+<p>产品冒烟测试运行了 37 组双单位基准样例。</p>
+<p>骨架映射模型档案包含 53 种不同拓扑。</p>
+<p>骨架家族留出测试有 676 个预期槽位。模型返回了其中 660 个槽位的匹配结果。</p>
+<p>这 660 个匹配结果均与参考标注一致。</p>
+<p>该留出测试的覆盖率为 97.6%。</p>
+<p>匿名骨架留出测试复用了已校准的拓扑。</p>
+<p>骨架映射盲测需要单独留出的骨架家族和独立标注。</p>
+<p>运动证据验收需要独立标注支撑相位和末端朝向。</p>
+<p>目标验收需要分别检查滑移、姿势和宿主回读。</p>
+<p>目标回读的位置误差上限为 1 毫米。旋转或骨段方向误差的上限为 1 度。</p>
+<p>源骨架链不完整或体型比例差异过大时，目标动作质量会受影响。</p>
+<p>手指、面部和其他身体拓扑需要单独的目标适配。</p>
+<p>原生足滚和非默认控制空间需要进一步的 Blaze 验证。</p>
+<p>全库验收需要用固定的求解器和模型版本重新运行。</p>
+<p class="src"><a href="../retarget_anims/retarget-quality-v2.html">历史动作库审计</a><a href="../retarget_anims/joint-ranker-quality-v2-evaluation.json">映射留出测试</a><a href="../work/mb-product-smoke/fixed-q3-frozen/batch.json">产品冒烟测试结果</a><a href="49-Motion%20Bridge产品版实施与校验记录.md">发布条件</a></p>
+</section>
+
+<section id="operate">
+<h2>12 操作步骤</h2>
+<h3>在工作台求解动画</h3>
+<ol class="procedure">
+<li>打开源动画。</li>
+<li>如果工作台列出多个可用骨架，请选择主体骨架分支。</li>
+<li>选择 take。</li>
+<li>检查骨盆、肘部、膝盖、手腕和脚踝的映射。</li>
+<li>将校准后的手脚轴向与 V2 参考姿势对比。</li>
+<li>确认映射。</li>
+<li>启动求解和回读任务。</li>
+<li>在姿势窗口检查结果。</li>
+<li>按目标软件所需的单位导出 FBX。</li>
+</ol>
+<h3>写入 Blaze 控制器动画层</h3>
+<ol class="procedure">
+<li>在 Maya 中打开原始 Blaze 绑定文件。</li>
+<li>在 Maya 插件管理器中加载 <code>maya_connector.py</code>。</li>
+<li>通过 Motion Bridge 菜单打开工作台。</li>
+<li>在工作台中选择 Maya 会话。</li>
+<li>读取目标绑定。</li>
+<li>选择 FK、IK 或 FK–IK–FK。</li>
+<li>生成控制器计划。</li>
+<li>单击一次应用动画层。</li>
+<li>等待 Maya 返回写回结果。</li>
+<li>另存一份 Maya ASCII 副本。</li>
+</ol>
+<p class="src"><a href="49-Motion%20Bridge产品版实施与校验记录.md">操作与验证记录</a><a href="../umf-data/motion-bridge-blaze-control-20261127/ntsc_old_blind_walkin_sit_down.blaze.switch.ma">Blaze 场景样例</a></p>
+</section>
+
+<section id="terms">
+<h2>13 术语与写作规则</h2>
+<dl>
+<dt>CST 槽位</dt><dd>关节的语义角色，例如骨盆、左肘或右脚踝。</dd>
+<dt>DCC</dt><dd>DCC 指数字内容创作。Maya、Blender 和 3ds Max 都属于 DCC 软件。</dd>
+<dt>FK</dt><dd>正向运动学根据父关节和局部变换计算关节姿势。</dd>
+<dt>IK</dt><dd>逆向运动学根据末端目标计算关节旋转。</dd>
+<dt>极向量</dt><dd>极向量确定 IK 肢体向哪一侧弯曲。</dd>
+<dt>Take</dt><dd>有名称和独立时间范围的动画序列。</dd>
+<dt>NPZ</dt><dd>保存具名数组的 NumPy 归档格式。</dd>
+<dt>UMF</dt><dd>项目用 UMF 保存参考姿势、旋转和运动记录。</dd>
+<dt>回读</dt><dd>回读测试重新读取输出结果，以检查写入是否正确。</dd>
+<dt>RMS</dt><dd>均方根描述一组数值的典型幅值。</dd>
+</dl>
+<p>英文版采用 ASD-STE100 第 9 版的句式规则。</p>
+<p>简体中文版沿用主动语态。</p>
+<p>每句话表达一个事实或操作。</p>
+<p>英文版的操作句最多 20 个词。</p>
+<p>英文版的描述句最多 25 个词。</p>
+<p>产品名称、技术术语、文件名和代码标识符保留项目用法。</p>
+<p class="src"><a href="https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf">ASD-STE100 第 9 版</a><a href="https://asd-ste100.org/STE_faq.html">ASD-STE100 维护组常见问题</a></p>
+</section>
+</main>
+</div>
+<footer>Motion Bridge 技术分析 · 本地源码与测试记录审查</footer>
+</div>
+</body>
+</html>

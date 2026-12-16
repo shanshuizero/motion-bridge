@@ -1,0 +1,677 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motion Bridge 本地功能与 CLI 操作手册</title><style>
+:root{color-scheme:light;--ink:#172b39;--muted:#4c626b;--line:#cfdbde;--link:#006958}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f6f8f7;color:var(--ink);font:16px/1.75 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1120px;margin:auto;padding:36px 42px 80px;background:white}header{border-bottom:3px solid #167768}h1{font-size:clamp(1.8rem,4vw,2.65rem);line-height:1.22}h2{margin:2.6rem 0 .65rem;font-size:1.62rem}h3{margin:1.6rem 0 .35rem;font-size:1.15rem}p{margin:.6rem 0}small{color:var(--muted)}nav{display:flex;flex-wrap:wrap;gap:.35rem 1.3rem;padding:1rem 0}a{color:var(--link);text-underline-offset:.22em}table{border-collapse:collapse;width:100%;margin:1rem 0;display:block;overflow-x:auto}td,th{border-bottom:1px solid var(--line);padding:.5rem .7rem;text-align:left;vertical-align:top}th{background:#edf4f1}code,pre{font-family:Consolas,monospace}pre{background:#142731;color:#edf7f5;padding:1rem;overflow:auto;border-radius:5px;font-size:.88rem;line-height:1.52}details{border-bottom:1px solid var(--line);padding:.5rem 0}summary{cursor:pointer}section{scroll-margin-top:14px}label{display:block;margin:1rem 0}input{font:inherit;padding:.3rem .55rem;width:min(100%,34rem)}@media(max-width:650px){main{padding:16px}td,th{min-width:8rem}}@media print{body,main{background:white}main{padding:0}nav,input,label{display:none}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:black;background:#eee}h2,h3{break-after:avoid}}
+</style></head><body><main><header><small>Windows 11 · 本地部署核查于 2026 年 12 月 3 日</small><h1>Motion Bridge 本地功能与 CLI 操作手册</h1><p>从源 FBX 检查骨架、生成统一骨架动画、修复原片，到向 DCC 绑定写入控制器关键帧。</p><nav><a href="#start">命令起点</a><a href="#features">功能与适用范围</a><a href="#batch">重定向</a><a href="#repair">原骨架修复</a><a href="#api">映射与编辑 API</a><a href="#dcc">DCC 写回</a><a href="#learn">模型与训练</a><a href="#quality">验收与排错</a><a href="#tools">曲线与视频</a><a href="#catalog">CLI 速查</a></nav></header>
+<section id="start"><h2>先选运行入口</h2>
+<table><thead><tr><th>本机入口</th><th>适合的工作</th><th>已核对的环境</th></tr></thead><tbody>
+<tr><td>当前安装版</td><td>桌面工作台、源映射、双单位重定向、姿势编辑、目标 FBX 和 DCC 连接。含本轮相对几何映射。</td><td>桌面 EXE 版本 0.1.0。Tauri 2、WebView2、React / TypeScript、Three.js。随包 Python 3.10.20 x64、FBX SDK Python 2020.3.9、NumPy 1.26.4、pygltflib 1.16.5。</td></tr>
+<tr><td>当前工作区源码</td><td>安装版已有功能，以及原骨架修复、240 条审核、研究训练、复测和质量分析。桌面工程配置版本 0.1.1。</td><td>本机 <code>py -3.10</code> 可读取 FBX。显式选择本机配套的 ONNX Runtime 可做 CPU 预测。单独训练使用 PyTorch。</td></tr>
+<tr><td>修复版候选包</td><td>本地保存了 0.1.4 的安装包、解包引擎及验包记录。其引擎含原骨架修复入口。各版以自己的模块和模型指纹为准。</td><td><a href="../umf-data/native-repair-training-v2/windows-preview/verification.json">候选包、SHA-256 与实测样本</a>。日常使用当前安装版时，原骨架修复可直接走下面的源码 CLI。</td></tr></tbody></table>
+<p>独立 FBX 求解使用 CPU、本地模型和磁盘文件。打开 Maya、Blender 或 3ds Max 只在宿主写回时需要。开发桌面壳另需 Node、Rust MSVC 和 WebView2 开发环境。离线部署前需备齐 WebView2、引擎目录及可选模型。桌面安装脚本使用 WebView2 引导安装方式。</p>
+<h3>在一个 PowerShell 窗口先执行一次</h3>
+<pre>$ws = 'E:\MotionBridgeWorkspace'
+$repo = Join-Path $ws 'motion-bridge'
+$lib = Join-Path $ws 'new_animation_lib'
+$app = Join-Path $env:LOCALAPPDATA 'Motion Bridge'
+$engine = Join-Path $app 'engine'
+$mbPy = Join-Path $engine 'python\python.exe'
+$data = Join-Path $ws 'umf-data\native-repair-training-v2'
+$hips = Join-Path $lib 'maya_motion_library\run\hips'
+$src = Join-Path $hips '0000024f.fbx'
+$out = Join-Path $ws ('work\mb-cli-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $out | Out-Null
+Set-Location -LiteralPath $engine
+$std = (&amp; $mbPy -E -s -B -c "from rig_v2.standard_asset import standard_version;print(standard_version())").Trim()
+&amp; $mbPy -E -s -B -c "import sys; from importlib.metadata import version; print(sys.version, version('fbx'), version('numpy'))"</pre>
+<p><code>$std</code> 取出随包的当前 authored 标准指纹。此版为 <code>15ef7e56f10ee28fc19522dc1402312a277fb5a1bb0f871a2db16ddc7228e51a</code>。参数 <code>builtin</code> 指向旧版兼容资产。命令示例显式指定当前标准。输出写入新的运行目录，便于同时保留多次比较。</p>
+</section><section id="features"><h2>功能怎样工作，适用于哪些输入</h2>
+<table><thead><tr><th>环节</th><th>本地实现和可用结果</th><th>适用条件与边界</th></tr></thead><tbody>
+<tr><td>读取与选择骨架</td><td>FBX SDK 识别动画栈、骨架根、单位、参考变换和原始时间。工作台也读取 BVH 与带骨架动画的 GLB/glTF。可按分支选择目标骨架。</td><td>多个角色需选择分支。静态 T-pose 可用于建档。有动画曲线的 take 才能求解。BVH 需给出每单位米数与上轴。glTF 以所选采样率求值，默认 30 fps。</td></tr>
+<tr><td>关节语义映射</td><td>按源节点→统一槽位保存 Profile。先尝试相容档案，再以名称、实际父链、左右侧、归一化相对位置与分叉夹角对候选排序。整链验证检查槽位唯一性，区分运动根和实际骨盆，并兼容大腿与骨盆共父的结构。</td><td>已校准的同构树可在全部骨名异常时恢复角色。夹角和挂接偏差过大、左右不唯一或显式语义冲突时进入复核。遇到陌生树，两个可靠端点之间的唯一弯曲关节可补为肘或膝。</td></tr>
+<tr><td>参考姿势对位</td><td>对照源与标准的参考姿势，检查掌、足和头部标记。可更改源骨映射与局部参考旋转，保存已确认档案。遇到相容的分段和挂接，可复用映射并重新校准姿势。</td><td>实际轴向、骨架指纹及可用观察量影响复用。支持不同骨长、局部轴和初始姿势。源端只观测到一条轴时，绕轴扭转仍有自由度。</td></tr>
+<tr><td>统一标准与审定</td><td>米制和 Maya 厘米制 FBX 配合同一个 rig.json。当前定义含 114 个 joints、31 个 markers、18 个 controls、4 个 IK 平面、23 项 proxy_meshes 和 28 项 semantic_slots。审定支持修改、导入 DCC 修订、比对差异、预演、发布与激活版本。</td><td>定义分组和 FBX 的 Skeleton 节点使用不同口径。例片实际回读到 131 个 FBX 骨点。手指、脚趾可存在于参考资产；驱动范围取决于映射和对应求解路径。</td></tr>
+<tr><td>关节链和三维轨迹</td><td>标准定义含 26 条身体关系链和 20 条指趾链。身体链包括五条中轴、两侧手臂完整／基础／末端链、双腿及支撑链、双手、双脚和全身关系。记录世界与骨盆相对轨迹、速度、加速度、jerk、弯曲平面、掌足方向及有效位。</td><td>各模块使用的特征子集不同。原骨架修复的七组三点角为髋–膝–踝、肩–肘–腕、头–颈–胸、腕–肩–盆骨、踝–髋–胸、头–盆骨–踝、趾–踝–膝。中点为顶点；无观测的角度不计误差。</td></tr>
+<tr><td>运动意图与统一骨架求解</td><td>源动作提供相对参考姿势的旋转、伸展、弯曲和时间趋势。FK 建立姿势，双骨 IK、极向量和全身关系再调整肢体。骨盆–胸骨–颈根与侧面链约束躯干曲度。锁住 motion_root，骨盆承接中心 XYZ 位移。</td><td>目标沿用自己的骨长、父子挂接与定位骨偏移。近伸直时参考默认屈曲和可靠弯曲平面。脚趾与脚跟可校准前向，掌指证据可校准掌轴；缺证据时使用受限推定。持续朝向偏差、体型差异和接触时相仍需检查。</td></tr>
+<tr><td>接触、噪声和节奏</td><td>跟踪落脚、足滚和离地。结合接触窗口、可达域、骨盆高度和肢体链进行校准。使用轨迹导数与时序滤波定位跳变，检查速度峰、膝肘平面及脚底穿透。</td><td>水平地面、有可测支撑点、尺度可靠时最有依据。有意滑行、道具接触、跳跃、急停和冲击需区分。较大 jerk 本身不足以判定故障。</td></tr>
+<tr><td>手工姿势编辑</td><td>Mapping 与姿势修正可独立开窗。Maya 式视图支持环绕、平移、缩放、选骨、旋转手柄及通道栏输入。Q 选择，E 旋转，W 调整目标 IK；F 聚焦，A 全景。可叠加参照、拖帧、查曲线，按单帧或区间修正 FK、末端和极向量。</td><td>参考对位编辑保存到 Profile；动作编辑保存到新修订及 patch.json。区间为零基 [first,last)，fade 控制边缘过渡。检查区间外世界姿势及掩码外局部通道。</td></tr>
+<tr><td>统一动画到目标</td><td>分别支持双单位统一 FBX、具备映射的目标蒙皮 FBX，以及校准过的宿主绑定。目标 FBX 写回检查层级、绑定矩阵、蒙皮权重和姿势；目标已有动作时可另存含原 takes 的副本。</td><td>FBX 骨架、求解器几何控制与 DCC 原生控制器属于不同交付物。DCC 的 IK、控制空间、切换和动画层由对应连接器处理。</td></tr>
+<tr><td>其他本地工具</td><td>CST/UMF 归一化、BVH 导出、MetaHuman 目标管线、固定参考骨架构建、极向量烘焙、轨迹／平面／侧面曲线分析、对比预览和体型工作台均有本地实现。</td><td>历史工具各自要求匹配版本的标准、Profile、case 或宿主。体型工作台可查看粗细、长度和掌足方向；体型原型、自动风格迁移及异形骨架适配的证据需分别评估。</td></tr></tbody></table>
+<p>首要适用类型为有躯干、双臂和双腿的双足人形。仅凭无标记 FBX 无法独立判断真实年龄、性别、情绪或道具接触。四足动物、蛇、鸟及额外翼肢需要相应的角色定义、链和约束；目前没有这些类型的产品验收。</p>
+<p><a href="../base_joint/base_human_skeleton/rig.json">当前标准定义</a> · <a href="rig_v2/relative_mapping.py">相对几何匹配</a> · <a href="rig_v2/transfer.py">重定向入口</a> · <a href="rig_v2/native_evidence.py">原骨架运动证据</a> · <a href="examples/shape-workbench/index.html">本地体型与方向工作台</a></p></section><section id="batch"><h2>把源动作转到统一骨架</h2><h3>复跑一条 hips 动作</h3>
+<pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m product.batch $hips "$out\one" --include 0000024f.fbx --standard-version $std --workers 1 --benchmark-suggestions
+$batch = Get-Content "$out\one\batch.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+$batch.counts
+$case = $batch.cases[0]
+if ($case.state -in @('verified','benchmark')) {
+    $takeDir = Join-Path "$out\one" ($case.case + '\000')
+    Get-ChildItem -LiteralPath $takeDir -Filter '*.fbx'
+    &amp; $mbPy -E -s -B -m fbxpipe.cli inspect --fbx "$takeDir\motion.m.fbx"
+}</pre>
+<p>此例接受通过检查的自动建议，批次将其标为 <code>benchmark</code>。已实跑 120 帧，得到 <code>motion.m.fbx</code> 和 <code>motion.cm.fbx</code>。米制适合标准归档；厘米制适合按厘米工作的 Maya 场景。每个成功 case 中的 000、001 等目录与 take 顺序对应。</p>
+<h3>跑整个文件夹，或使用已确认的映射库</h3>
+<pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m product.batch $hips "$out\hips-all" --standard-version $std --workers 4 --benchmark-suggestions
+Get-Content "$out\hips-all\batch.json" -Raw -Encoding UTF8 | ConvertFrom-Json | Select-Object -ExpandProperty counts
+
+# 采用工作台已经确认的档案，未确认的文件列入 needs_review
+&amp; $mbPy -E -s -B -m product.batch $hips "$out\hips-reviewed" --standard-version $std --workers 4 --profiles "$app\projects\profiles"</pre>
+<p>批处理递归枚举 FBX，也可重复传入 <code>--include</code> 指定相对库根的路径。使用 <code>--q3</code> 可重放冻结回归集。检查 <code>batch.json</code> 的 verified、benchmark、needs_review、no_animation、failed 和每条 take 的 review_flags。批次进程结束后仍应查看这些字段。改模型、标准、源文件或人工档案后，请使用新输出路径以取得新的测量结果。</p>
+<p>上一次交付的 hips 已平铺，可直接用于对比。上述通用批次命令会保留 case 子目录、双单位 FBX 和诊断包。若需平铺米制输出，可在确认返回状态后执行下面的命令。</p>
+<pre>$b = Get-Content "$out\hips-all\batch.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+$flat = New-Item -ItemType Directory -Path "$out\hips-flat" -ErrorAction Stop
+foreach ($c in $b.cases | Where-Object { $_.state -in @('verified','benchmark') }) {
+    for ($i = 0; $i -lt $c.takes.Count; $i++) {
+        $file = Join-Path "$out\hips-all" ('{0}\{1:D3}\motion.m.fbx' -f $c.case,$i)
+        Copy-Item -LiteralPath $file -Destination (Join-Path $flat.FullName ('{0}.{1:D3}.retarget.fbx' -f $c.case,$i))
+    }
+}</pre><p><a href="../umf-data/hips-retarget/manifest.json">22 条 hips 的逐条源路径、映射、输出与误差</a> · <a href="product/batch.py">批次状态与复用条件</a></p></section>
+<section id="repair"><h2>直接修复源 FBX，保留原骨架</h2>
+<p>在同一 PowerShell 中切换到源码目录。下面的棒球动作使用已知水平地面 Y=0 米。工具读取源 take，以原骨架和原时钟写出副本。数学求解器承担接触和骨段约束，ONNX 提供短期运动预测供检查。</p>
+<pre>Set-Location -LiteralPath $repo
+$bbk = Join-Path $lib 'BBK_Animation_Metahuman\P663978_R_throw_2.fbx'
+$env:PYTHONPATH = Join-Path $ws 'work\native-repair-ort310'
+py -3.10 -c "import fbx, numpy, onnxruntime; print(onnxruntime.__version__)"
+py -3.10 -m product.native_repair $bbk --ground-y-m 0 --forecast "$data\models" --output "$out\source-repair"
+$repairExit = $LASTEXITCODE
+Get-ChildItem "$out\source-repair" -Recurse -Filter quality.json | ForEach-Object {
+    Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json | Select-Object decision,take,frames,reason
+}</pre>
+<p>此命令本次实际得到 <code>repaired</code>、<code>forecast.npz</code> 和 <code>repaired.fbx</code>。输出路径为 <code>源文件名-源哈希前12位</code> 子目录。可传多个源路径。相同输入重跑需另选输出目录。<code>review</code> 表示证据或回读不足，批次只要包含 review 就返回 1；若出现 traceback，应按实际异常处理。</p>
+<table><thead><tr><th>用途</th><th>参数与条件</th></tr></thead><tbody>
+<tr><td>指定骨架或动作</td><td><code>--take</code> 选择动画栈；<code>--profile</code> 提供与源指纹匹配的已确认档案；<code>--reference</code> 提供适配的 BBK 鞋底与铰链参考绑定。</td></tr>
+<tr><td>控制修复意图</td><td><code>--annotation</code> 提供已确认的支撑窗和保护区。主动滑行可用 <code>--allow-sliding</code> 标记。<code>--scale-confirmed</code> 用于已知物理尺寸。缺少地面或接触依据时检查 review 原因。</td></tr>
+<tr><td>仅检查掌部</td><td><code>--scope palms</code> 使用双手可测的指根方向，修正有证据的孤立翻转，可省略地面。只有腕骨时通常缺少完整掌面朝向。</td></tr>
+<tr><td>复查与模型对照</td><td><code>--verified-report</code> 用此前报告核对哈希和原支撑窗。<code>--candidate-model</code> 需要监督模型、已确认 Profile、人工标注与地面；用于规则／模型候选对照。</td></tr>
+<tr><td>读取交付物</td><td><code>quality.json</code> 记录决定、原因和测量；<code>evidence.npz</code> 存逐帧观测。repaired 表示通过当前检查，unchanged 表示字节级保留，review 的候选需看具体帧段。</td></tr></tbody></table><p><a href="product/native_repair.py">源骨架修复入口</a> · <a href="../umf-data/native-repair-240-comparison/index.html">240 条源片、修复及统一骨架对照</a></p></section>
+<section id="api"><h2>从命令行查看映射、确认档案和提交编辑</h2>
+<p>打开桌面后，可从同一用户的连接文件取得服务地址。服务只绑定本机回环，实际端口动态分配。下面先启动工作台，再读取当前实例。脚本把令牌放在请求头中。</p>
+<pre>Start-Process -FilePath (Join-Path $app 'motion-bridge.exe')
+$discovery = Join-Path $app 'connection.json'
+$until = (Get-Date).AddSeconds(30)
+while (!(Test-Path -LiteralPath $discovery) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 300 }
+$c = Get-Content -LiteralPath $discovery -Raw -Encoding UTF8 | ConvertFrom-Json
+$headers = @{Authorization = 'Bearer ' + $c.token}
+Invoke-RestMethod -Uri ($c.url + '/health') -Headers $headers
+
+function Invoke-MBJob($action, $inputs) {
+    $body = @{action=$action; inputs=$inputs} | ConvertTo-Json -Depth 64 -Compress
+    $j = Invoke-RestMethod -Method Post -Uri ($c.url+'/jobs') -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
+    Write-Host "任务 $($j.job)"
+    do {
+        Start-Sleep -Milliseconds 500
+        $s = Invoke-RestMethod -Uri ($c.url+'/jobs/'+$j.job) -Headers $headers
+    } while ($s.state -in @('queued','running'))
+    if ($s.state -ne 'done') { throw ($s | ConvertTo-Json -Depth 8) }
+    $j.job
+}
+function Read-MBFile($id, $name) {
+    Invoke-RestMethod -Uri ($c.url+'/jobs/'+$id+'/files/'+$name) -Headers $headers
+}
+$inspectId = Invoke-MBJob 'inspect' @{source=$src; take='Take 001'; standard_version=$std}
+$r = Read-MBFile $inspectId 'result.json'
+$r.takes
+$r.diagnostics | Select-Object mapping_method,min_branch_margin,requires_review
+$r.profile.mapping | Format-List</pre>
+<p>本次在独立服务上通过这一 API 读回样例的 <code>calibrated_relative_geometry</code> 和 18 个槽位。如果返回 <code>requires_root</code>，从返回的候选中选源分支，重新 inspect，并在后续请求中带同一个 root。BVH 请求另给 <code>unit_m</code> 和 <code>z_up</code>。</p>
+<h3>已确认映射后的求解与局部修正</h3>
+<p>先检查上一步的 node→slot 表和左右侧。以下示例会把当前表作为人工确认写入档案，然后生成新动作修订。若要改表，先在工作台改好，或修改 <code>$r.profile.mapping</code> 的对应属性。</p>
+<pre>$profileId = Invoke-MBJob 'profile' @{source=$src; take='Take 001'; standard_version=$std; confirm_mapping=$r.profile.mapping}
+$profile = Read-MBFile $profileId 'profile.json'
+$solveId = Invoke-MBJob 'solve' @{source=$src; take='Take 001'; profile=$profile}
+Read-MBFile $solveId 'quality.json' | Select-Object -ExpandProperty fbx_readback
+
+# 仅对样例的第 20 至 29 个零基样本做局部 FK 修正
+$edit = @{mode='fk'; joint='wrist_r'; first=20; last=30; fade=2; space='local'; axis='X'; degrees=3}
+$editId = Invoke-MBJob 'edit' @{base=$solveId; patch=$edit}
+Invoke-WebRequest -Uri ($c.url+'/jobs/'+$editId+'/files/motion.cm.fbx') -Headers $headers -OutFile "$out\edited.cm.fbx"</pre>
+<p>IK 补丁使用 <code>mode='ik'</code>、<code>chain='leg_L'</code> 等链键、<code>offset_m</code> 和 <code>pole_m</code> 三元向量。<code>base</code> 引用已完成的求解或修订任务 ID。其他任务有 <code>standard</code>、<code>target_fbx</code>、<code>target</code>、<code>evaluate</code>。源码服务另支持 <code>native_repair</code>。标准审定依次打开或导入、预览差异、签名发布、激活。</p>
+<details><summary>无桌面的独立服务，以及运行时诊断</summary><p>在独立 PowerShell 窗口先执行初始化，然后运行下面的前台服务。另一个窗口读取同一个 connection.json 的绝对路径，再使用上面的 API。Ctrl+C 结束该前台实例。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m product.service serve --project "$out\jobs" --discovery "$out\connection.json" --port 0</pre><p>GET /jobs/{id} 返回进度；POST /jobs/{id}/cancel 取消该任务。任务目录保留 request.json、status.json、worker.log 和成功后的 result；失败时读取 failure.json 或日志。默认桌面项目位于 %LOCALAPPDATA%\Motion Bridge\projects。</p></details></section><section id="dcc"><h2>向 DCC 绑定控制器写入动作</h2>
+<p>工作台使用回环 HTTP/JSON 和长轮询交换会话、选择和帧。逐帧矩阵与切换轨道使用本地 NPZ。宿主主线程读取实际场景、采集绑定并写入原生动画层。工作台生成计划后，需要在配对会话里应用；生成计划本身不会产生新的 Maya 场景文件。</p>
+<table><thead><tr><th>宿主</th><th>操作与交付</th><th>现有实测范围</th></tr></thead><tbody>
+<tr><td>Maya 2025.3.2 / Blaze</td><td>打开 Blaze 副本，加载 maya_connector.py，在 Motion Bridge 菜单打开工作台。先取得统一骨架动画，选 Maya 会话，读取目标绑定，选择 FK、IK 或切换，生成计划，应用动画层，回读变形骨。用菜单另存动画场景副本。</td><td>run_stop 的 101 帧夹具验证了四肢 FK、IK、极向量及双向切换。历史切换结果最大约 0.02034 mm／0.00261°。其他控制器命名、足滚组合和自定义空间需单独校准。</td></tr>
+<tr><td>Blender 5.1 / Rigify</td><td>bpy 连接器读取已生成的 Rigify 控制骨并创建 Action Slot、NLA Strip。需选择兼容布局，已校准路径要求骨架对象变换为单位矩阵。</td><td>历史四帧测试最大误差约 87.97 mm／12.29°。已实现原生轨道，角色变形精度仍属实验范围。</td></tr>
+<tr><td>3ds Max 2024 / Biped</td><td>pymxs 与 MAXScript 读取 COM、骨盆和原生肢体，操作 Biped 姿态层。采集前退出 Figure Mode，并选择 Biped COM 或肢体。</td><td>当前连接器声明 FK，原生层创建及移除已有验收。历史 FK 测量最大约 717.94 mm／179.37°，未达到生产精度。</td></tr></tbody></table>
+<h3>Maya Script Editor 的 Python 页签</h3>
+<pre>import os
+from pathlib import Path
+import maya.cmds as cmds
+plugin = Path(os.environ["LOCALAPPDATA"]) / "Motion Bridge/engine/product/maya_connector.py"
+cmds.loadPlugin(str(plugin), quiet=True)</pre>
+<p>菜单选“打开工作台”。正式应用前核对当前角色、场景和绑定指纹；更换文件或角色后重新采集。烘焙任务生成 bake-plan.json 和 bake-plan.npz，实际写入后检查 writeback.json。可在工作台撤销本次写回。选择“另存动画场景副本”指定 .ma 路径。</p>
+<p><a href="product/maya_connector.py">Maya 插件</a> · <a href="product/maya_bake.py">Blaze 写入与回读</a> · <a href="../work/mb-product-smoke/maya-final-verified.json">Maya 实测</a> · <a href="product/blender_connector.py">Rigify 连接器</a> · <a href="product/max_connector.py">Biped 连接器</a> · <a href="49-Motion Bridge产品版实施与校验记录.md">三宿主验收记录</a></p></section>
+<section id="learn"><h2>本地模型、训练与人工审核</h2>
+<table><thead><tr><th>组件</th><th>已经具备的能力</th><th>如何解释结果</th></tr></thead><tbody>
+<tr><td>骨架排序器与几何档案</td><td>joint-ranker-quality-v2.npz 为节点和链排序。相对挂接向量、同父分支角与拓扑校准补充异常骨名匹配。另有图网络候选的家族留出对比。</td><td>53 种历史拓扑基线；旧留出集覆盖 660/676 个槽位。knees 的匿名测试针对一个已校准家族。新几何档案沿用原有权重。</td></tr>
+<tr><td>连续性策略与接触解算</td><td>orientation-policy-quality-v2.npz 配合数学规则稳定极向量和掌足朝向。支撑点、可达域和源时钟进入接触校验。</td><td>支撑相位误判时，应检查原片和有效位。外观一致性、人工支撑窗滑动与 SDK 写回误差分别计分。</td></tr>
+<tr><td>原骨架时序小模型</td><td>本地 TCN 有 505,832 个参数，输入每侧 220 维特征，以 30 Hz 分析，预测 100 ms 后腕踝位移与膝肘角变化。ONNX CPU 输出预测残差和有效掩码。</td><td>自监督预测提供异常线索与初始化权重。模型卡标记 supervised_repair_ready=false。优先由规则候选和 SDK 回读决定是否交付修复。</td></tr>
+<tr><td>数据审核及监督候选</td><td>按录制来源切分；复核映射、相位、方向、保护事件和允许滑动区。只有经审定的干净区间才用于注错生成配对样本。支持人工分歧记录、盲测和按家族评估。</td><td>本轮冻结 240 个源片，训练／校准／盲测文件数为 142／50／48。已知自动标注与动画师签名真值分别记录。真实或生成 SOMA 数据有独立转换和消融入口，需要许可、元数据及实测。</td></tr></tbody></table>
+<h3>打开本地审核与比较页</h3>
+<pre>Invoke-Item -LiteralPath "$data\review\A.html"
+Invoke-Item -LiteralPath "$ws\umf-data\native-repair-240-comparison\index.html"</pre>
+<p>A 审 240 条，B 队列含其中 48 条。按 take 及零基半开帧段标注 heel、flat、forefoot、air，保留未知、故障、允许滑动、保护事件及方向可信度。年龄／性别、身体状态、情绪、风格和动作类别可附来源；推断描述与演员元数据分别保存。</p>
+<h3>复现预测训练</h3>
+<p>以下命令会在新目录复制现有训练集并写新权重。复制完整数据需预留磁盘空间。读取 FBX 和训练网络使用各自的解释器。这里的 CPython 3.12 工具包已验证可导入 PyTorch、ONNX 与 ONNX Runtime。</p>
+<pre>Set-Location -LiteralPath $repo
+$train = Join-Path $out 'training-copy'
+Copy-Item -LiteralPath $data -Destination $train -Recurse
+$env:PYTHONPATH = Join-Path $ws 'work\native-repair-onnx'
+py -3.12 -c "import torch,onnx,onnxruntime; print(torch.__version__,onnx.__version__,onnxruntime.__version__)"
+py -3.12 -m research.native_motion_model $train --epochs 70</pre>
+<p>训练写入副本的 models 目录，包含模型卡、.pt、.onnx、归一化统计与校准误差。盲测结果和监督故障真值需要另外取得。若已有人工标注，可在副本上按下面顺序进入监督阶段。</p>
+<pre>Set-Location -LiteralPath $repo
+$env:PYTHONPATH = Join-Path $ws 'work\native-repair-ort310'
+py -3.10 -m research.native_labels $train
+py -3.10 -m research.native_fault_pairs $train
+$env:PYTHONPATH = Join-Path $ws 'work\native-repair-onnx'
+py -3.12 -m research.train_native_evidence $train --arm local</pre>
+<p>使用 <code>research.review_native --import-review</code> 导入签名文件。监督训练要求可用真值与合格样本；三组数据增益试验还要求实际外部样本。重回 Python 3.10 时切回 3.10 依赖目录，避免 NumPy 等二进制包的 ABI 冲突。</p>
+<p><a href="../umf-data/native-repair-training-v2/models/forecast-report.json">时序模型卡</a> · <a href="../umf-data/native-repair-training-v2/models/graph-comparison.json">图模型比较</a> · <a href="../umf-data/native-repair-training-v2/audit.html">训练审计</a> · <a href="54-源骨架修复与本地训练.md">标注、训练和外部数据规范</a></p></section>
+<section id="quality"><h2>怎样判断导出是否可用</h2>
+<table><thead><tr><th>检查层</th><th>看什么</th><th>本地证据</th></tr></thead><tbody>
+<tr><td>映射</td><td>核对骨盆、左右和整条肢体链；检查参考姿态、掌足证据、候选分差与未映射节点。映射准确率的分母应明确到已确认槽位和独立家族。</td><td>knees 63 个原片及全骨改名副本，每条 18 个实体槽位一致；此前 240 条映射回归逐项一致。<a href="../umf-data/knees-relative-mapping/index.html">逐片证据</a></td></tr>
+<tr><td>动作还原</td><td>比较源与目标的髋膝踝和肩肘腕角、侧面体态、支撑窗滑动、穿透、极向量跳变、节奏峰值。按可测区间及有效位计分。</td><td>旧 knees 动作对比有 41/63 条至少一侧膝盖的平均角误差超过 12°。<a href="../umf-data/knees-mapping-audit/index.html">膝角对比</a></td></tr>
+<tr><td>写回</td><td>以同一时钟在 SDK 或宿主重新求世界姿势。对照期望轨道、单位、非根骨长、定位骨偏移、蒙皮及作用区间外通道。</td><td>hips 的 22 条均为 24 fps × 120 帧；目标 131 个骨点，导出相对求解的最大位置误差 0.1173 mm 以内。<a href="../umf-data/hips-retarget/manifest.json">交付清单</a></td></tr>
+<tr><td>原骨架修复验收</td><td>查 decision、故障帧、实际支撑窗、穿透、滑移和节奏保护。区分保留源片、已接收修正版和待审候选。</td><td>240 条共 96,215 帧。源端判为 repaired 26 条、review 214 条；最终综合自动审核 pass_measured 5 条、review 235 条。<a href="../umf-data/native-repair-240-comparison/validation.json">完整分母</a></td></tr></tbody></table>
+<h3>常见阻塞</h3>
+<ul><li><strong>模块不存在。</strong> 映射与双单位导出用已安装解释器，源修复用工作区，Maya 脚本在 Maya 内运行。先核对工作目录、sys.executable 和模块的 __file__。</li>
+<li><strong>导入显示空、左右链错或掌足翻转。</strong> 先检查动画栈、骨架分支、关节数量、物理单位和 T-pose。无趾跟或指根证据时，保留推定标签并查看腕踝方向。</li>
+<li><strong>找不到修复文件。</strong> 查看决定与报告路径。review 可能保留候选和原片。DCC 控制器任务生成计划后，要实际应用并另存宿主场景。</li>
+<li><strong>绑定指纹不符或写入耗时。</strong> 在当前场景重新采集绑定，核对目标实例、模式和会话。查看进度与 worker.log。重复应用前先检查已有层和回读结果。</li>
+<li><strong>UMF 读取提示缺 data.npz。</strong> 先看 manifest。旧 UMFDocument 使用 manifest.json 和 data.npz；产品 take.umf 另含 native.npz、solver.npz、v2.npz 等。产品包应通过任务的 preview.json、quality.json 和对应数组读取。</li></ul>
+<h3>旧版 CST / UMF 工具示例</h3><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m umf demo --out "$out\demo.umf"
+&amp; $mbPy -E -s -B -m umf validate --umf "$out\demo.umf"
+&amp; $mbPy -E -s -B -m umf info --umf "$out\demo.umf"
+&amp; $mbPy -E -s -B -m umf export-bvh --umf "$out\demo.umf" --out "$out\demo.bvh"</pre><p>demo 会生成合成步态和参考 Profile。旧 UMF 可统计能量、节奏、弹跳、步宽、手臂摆幅等可测风格参数。CST、历史 MetaHuman 标准与当前 authored 双足标准各有自己的资产和映射表。</p></section><section id="tools"><h2>曲线测量、拍屏与制作工具</h2>
+<p>下面是两个不同的历史 case。平面测量需要与归档姿势一致的 V2 定义；双视角渲染还读取 native.npz、v2.npz、源骨架标定和接触或腿部意图。任意一份独立 FBX 无法提供这些中间数据。</p>
+<pre>Set-Location -LiteralPath $repo
+$oldCase = Join-Path $ws 'umf-data\motion-bridge-v2-retarget-library\cases\010_walking_shopng_dep_store_long'
+$env:PYTHONPATH = Join-Path $ws 'work\native-repair-ort310'
+py -3.10 -m rig_v2.chain_planes $oldCase "$out\planes" --first 790 --last 850
+
+$env:PYTHONPATH = Join-Path $ws 'work\motion-bridge-preview-runtime'
+$env:IMAGEIO_FFMPEG_EXE = (Get-Command ffmpeg -CommandType Application | Select-Object -First 1 -ExpandProperty Source)
+$videoCase = Join-Path $ws 'umf-data\motion-bridge-v2-leg-intent-retest\010_walking_shopng_dep_store_long_refined'
+$videoCopy = Join-Path $out 'review-copy'
+Copy-Item -LiteralPath $videoCase -Destination $videoCopy -Recurse
+py -3.10 -m rig_v2.review_video $videoCopy --limit 4</pre>
+<p>本次短测生成 4 帧 MOV。去掉 <code>--limit 4</code> 可渲染完整动作。输出位于 case 副本；源骨架红色，V2 蓝色，双视角显示参考网格。这里指定本机可用的系统 FFmpeg。图形环境还需要支持 ModernGL 的驱动。库中已生成的网页视频可直接从对比页打开。</p>
+<p><a href="../retarget_anims/comparison-gallery.html">历史全库视频卡片</a> · <a href="../retarget_anims/retarget-analysis.html">全库差异记录</a> · <a href="../retarget_anims/retarget-quality-v2.html">映射与动作修复质量审计</a></p>
+<h3>按用途查低层工具</h3>
+<table><thead><tr><th>任务</th><th>接口与输入</th><th>交付</th></tr></thead><tbody>
+<tr><td>历史 MetaHuman、目标蒙皮或 CST</td><td>fbxpipe.cli 的 cst-info、build-standard、profile、retarget、retarget-mesh。指定适配的参考 FBX、标准包和源／目标 Profile。</td><td>CST 描述 JSON、标准包、转换后的目标骨架或蒙皮 FBX。批产当前基础人形时使用 product.batch。</td></tr>
+<tr><td>旧动作摄取与修改</td><td>fbxpipe.cli ingest 接收 FBX、BVH、glTF 和标准包；analyze、verify-solver 读取其 UMF；apply、batch 接收对应任务 JSON。</td><td>按 take 输出的可重放观测、风格分析、求解验证或新的目标 FBX。</td></tr>
+<tr><td>规格设计和 IK 测试</td><td>rig_v2.cli build/solve、rig_v2.authored、rig_v2.digits、rig_v2.pole_bake。各命令的输入分别是规格／姿势任务、作者参考、厘米制骨架或已烘焙动画。</td><td>新资产、求解结果、极向量轨道或校验报告。正式变更工作台标准需走审定与发布。</td></tr>
+<tr><td>独立评估</td><td>服务动作 evaluate 接受 stage 和 manifest 绝对路径。mapping 用确认的节点角色；evidence 用已确认映射及人工相位／方向；target 用确认的支撑窗口、轨迹和 SDK 或宿主回读。</td><td>分别报告覆盖、精度、宏 F1 和事件误差、滑动 RMS 与姿势误差。人工稳定支撑 ≤0.05 m/s 和写回 ≤1 mm／1° 是评估目标。</td></tr>
+</tbody></table><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m fbxpipe.cli retarget-mesh --help
+&amp; $mbPy -E -s -B -m fbxpipe.cli ingest --help
+&amp; $mbPy -E -s -B -m rig_v2.pipeline transfer --help
+&amp; $mbPy -E -s -B -m rig_v2.cli solve --help</pre></section><section id="catalog"><h2>CLI 速查与实际参数</h2><p>展开模块可见本机解释器返回的帮助。安装版命令在 $engine 下使用 $mbPy。工作区命令在 $repo 下使用 py -3.10；研究训练的解释器按前面的 ABI 说明选择。帮助通过只证明入口与参数可解析。视频渲染的命令和依赖见<a href="#tools">曲线测量与拍屏</a>。研究模块还可能要求特定版本的 case、标注、模型或绑定文件。</p><label>筛选模块或功能　<input type="search" id="filter" placeholder="例如 batch、平面、训练"></label><details class="cli"><summary><code>product.batch</code>　批次重定向、Profile 复用及冻结 Q3 回归</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m product.batch --help</pre><pre>usage: batch.py [-h] [--profiles PROFILES]
+                [--standard-version STANDARD_VERSION] [--q3 Q3]
+                [--include INCLUDE] [--workers WORKERS]
+                [--benchmark-suggestions]
+                library output
+
+Resumable product replay for a reviewed profile library or the frozen Q3
+cases.
+
+positional arguments:
+  library
+  output
+
+options:
+  -h, --help            show this help message and exit
+  --profiles PROFILES
+  --standard-version STANDARD_VERSION
+                        已发布的指纹，或 builtin
+  --q3 Q3               Frozen motion-quality-v2-comparison.json
+  --include INCLUDE
+  --workers WORKERS
+  --benchmark-suggestions</pre></details><details class="cli"><summary><code>product.native_repair</code>　源骨架修复、回读与决定</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m product.native_repair --help</pre><pre>usage: native_repair.py [-h] --output OUTPUT [--profile PROFILE]
+                        [--annotation ANNOTATION] [--forecast FORECAST]
+                        [--candidate-model CANDIDATE_MODEL]
+                        [--verified-report VERIFIED_REPORT] [--take TAKE]
+                        [--scope {full,palms}] [--ground-y-m GROUND_Y_M]
+                        [--reference REFERENCE] [--allow-sliding]
+                        [--scale-confirmed]
+                        sources [sources ...]
+
+Offline source-skeleton repair. Both the workbench and the batch CLI use
+repair_job.
+
+positional arguments:
+  sources
+
+options:
+  -h, --help            show this help message and exit
+  --output OUTPUT
+  --profile PROFILE
+  --annotation ANNOTATION
+                        Confirmed source-specific support intervals
+  --forecast FORECAST   Verified ONNX dynamics model folder
+  --candidate-model CANDIDATE_MODEL
+                        Compare a supervised contact candidate on fixed human
+                        support windows
+  --verified-report VERIFIED_REPORT
+                        Re-evaluate the previously verified support intervals
+                        by FBX hash
+  --take TAKE
+  --scope {full,palms}
+  --ground-y-m GROUND_Y_M
+  --reference REFERENCE
+  --allow-sliding
+  --scale-confirmed     Use the FBX physical scale for contact tolerances</pre></details><details class="cli"><summary><code>product.service</code>　HTTP 任务服务与内部 worker</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m product.service --help</pre><pre>usage: service.py [-h] {serve,worker} ...
+
+Loopback HTTP service. SDK tasks run in isolated, cancellable child processes.
+
+positional arguments:
+  {serve,worker}
+
+options:
+  -h, --help      show this help message and exit</pre></details><details class="cli"><summary><code>rig_v2.angle_audit</code>　逐帧角度、极向量及局部异常审计</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.angle_audit --help</pre><pre>usage: angle_audit.py [-h] [--first FIRST] [--last LAST] case output
+
+Audit V2 leg geometry, separately reporting foot evidence and actual SDK toe
+directions.
+
+positional arguments:
+  case
+  output
+
+options:
+  -h, --help     show this help message and exit
+  --first FIRST
+  --last LAST</pre></details><details class="cli"><summary><code>rig_v2.authored</code>　从作者提供的绑定构建双单位参考资产</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.authored --help</pre><pre>usage: authored.py [-h] --source SOURCE --out OUT
+
+Build a fingerless V2 biped and animated IK guides from the authored base FBX.
+
+options:
+  -h, --help       show this help message and exit
+  --source SOURCE
+  --out OUT</pre></details><details class="cli"><summary><code>rig_v2.chain_planes</code>　测量归档案例的关节链平面、角度及指定区间</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.chain_planes --help</pre><pre>usage: chain_planes.py [-h] [--take-index TAKE_INDEX] [--first FIRST]
+                       [--last LAST]
+                       case destination [legacy_output]
+
+Measure anatomically labelled moving planes and compare source and V2 curves.
+
+positional arguments:
+  case
+  destination           Output folder, or the prior report in the legacy
+                        three-path form
+  legacy_output         Output folder in the legacy three-path form
+
+options:
+  -h, --help            show this help message and exit
+  --take-index TAKE_INDEX
+  --first FIRST
+  --last LAST</pre></details><details class="cli"><summary><code>rig_v2.cli</code>　构建独立 V2 骨架并执行固定骨段的姿势任务</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.cli --help</pre><pre>usage: cli.py [-h] {build,solve} ...
+
+Build the independent V2 FBX and run fixed-offset pose jobs with FBX SDK.
+
+positional arguments:
+  {build,solve}
+
+options:
+  -h, --help     show this help message and exit</pre></details><details class="cli"><summary><code>rig_v2.digits</code>　在参考资产中扩展指趾与方向标定</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.digits --help</pre><pre>usage: digits.py [-h] source output
+
+positional arguments:
+  source
+  output
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>rig_v2.leg_retest</code>　比较前后两份腿部试验</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.leg_retest --help</pre><pre>usage: leg_retest.py [-h] before after
+
+Compare SDK-read lower-body motion against the same source clip and clock.
+
+positional arguments:
+  before
+  after
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>rig_v2.native_cleanup</code>　针对原生 Biped 等特定校准的修复底层工具</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.native_cleanup --help</pre><pre>usage: native_cleanup.py [-h] --output OUTPUT [--reference REFERENCE]
+                         [--report REPORT]
+                         inputs [inputs ...]
+
+Batch source-rig contact cleanup for named Biped takes, using the FBX SDK.
+
+positional arguments:
+  inputs
+
+options:
+  -h, --help            show this help message and exit
+  --output OUTPUT
+  --reference REFERENCE
+  --report REPORT</pre></details><details class="cli"><summary><code>rig_v2.pipeline</code>　历史 V2 训练、动作库转换、单片 transfer 及 Blaze 准备</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.pipeline --help</pre><pre>usage: pipeline.py [-h] {train,batch,transfer,prepare-blaze,prepare-batch} ...
+
+Train the local V2 mapper and publish aligned library/Blaze packages.
+
+positional arguments:
+  {train,batch,transfer,prepare-blaze,prepare-batch}
+
+options:
+  -h, --help            show this help message and exit</pre></details><details class="cli"><summary><code>rig_v2.pole_bake</code>　将极向量相关数据烘焙到输出 FBX</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.pole_bake --help</pre><pre>usage: pole_bake.py [-h] [--take TAKE] input output
+
+Bake the four independent RP guide chains of the authored V2 FBX using the
+SDK.
+
+positional arguments:
+  input
+  output
+
+options:
+  -h, --help   show this help message and exit
+  --take TAKE</pre></details><details class="cli"><summary><code>rig_v2.pose_curves</code>　动画曲线和节奏区间报告</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m rig_v2.pose_curves --help</pre><pre>usage: pose_curves.py [-h] [--first FIRST] [--last LAST] case out
+
+Decompose whole-body pose and movement arcs on the common SDK sample clock.
+
+positional arguments:
+  case
+  out
+
+options:
+  -h, --help     show this help message and exit
+  --first FIRST
+  --last LAST</pre></details><details class="cli"><summary><code>fbxpipe.cli</code>　CST 分析、Profile、历史 MetaHuman 重定向、摄取和写回</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m fbxpipe.cli --help</pre><pre>usage: fbxpipe [-h]
+               {cst-info,profile,retarget,retarget-mesh,preview,inspect,build-standard,ingest,analyze,verify-solver,apply,batch}
+               ...
+
+Pure FBX SDK pipeline
+
+positional arguments:
+  {cst-info,profile,retarget,retarget-mesh,preview,inspect,build-standard,ingest,analyze,verify-solver,apply,batch}
+    cst-info            extract CST info from MetaHuman T-pose FBX
+    profile             normalized profile from arbitrary biped FBX
+    retarget            retarget animation FBX to MetaHuman standard FBX
+    retarget-mesh       retarget and merge animation into the original mesh
+                        MetaHuman FBX
+    preview             source vs retargeted preview PNG (PIL, no DCC)
+    inspect             inspect a retargeted FBX
+    build-standard      create a MetaHuman reference bundle
+    ingest              convert FBX, GLB/glTF or BVH takes to MetaHuman UMF
+    analyze             write a local UMF style report
+    verify-solver       replay the three solvers against the native NPZ
+                        observations
+    apply               apply a UMF edit to a new take in a target FBX copy
+    batch               run independent ingest and apply tasks from JSON
+
+options:
+  -h, --help            show this help message and exit</pre></details><details class="cli"><summary><code>umf</code>　CST 模板、旧 Profile、UMF 校验、风格统计与 BVH 导出</summary><p>安装版与工作区均可读取帮助。</p><pre>Set-Location -LiteralPath $engine
+&amp; $mbPy -E -s -B -m umf --help</pre><pre>usage: umf [-h] {cst,profile,convert,info,validate,export-bvh,demo} ...
+
+UMF / CST / Profile tools
+
+positional arguments:
+  {cst,profile,convert,info,validate,export-bvh,demo}
+    cst                 show CST template
+    profile             Profile build/manage
+    convert             BVH/source dir -&gt; UMF (using profile)
+    info                show UMF summary
+    validate            validate UMF
+    export-bvh          UMF -&gt; BVH
+    demo                build reference profile + synthetic walk UMF
+
+options:
+  -h, --help            show this help message and exit</pre></details><details class="cli"><summary><code>research.check_native_shadow</code>　监督候选与规则路径的对照检查</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.check_native_shadow --help</pre><pre>usage: check_native_shadow.py [-h] root
+
+Verify the packaged worker rejects an intentionally wrong all-flat classifier
+on the throw fixture.
+
+positional arguments:
+  root
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>research.cohort_annotations</code>　固定 240 条样本的自动审核与标注发布</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.cohort_annotations --help</pre><pre>usage: cohort_annotations.py [-h] [--workers WORKERS] [--publish]
+
+Machine observations and synchronized SDK joint previews for the native-repair
+cohort.
+
+options:
+  -h, --help         show this help message and exit
+  --workers WORKERS
+  --publish</pre></details><details class="cli"><summary><code>research.cohort_delivery</code>　固定队列的原片、修复、统一骨架交付</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.cohort_delivery --help</pre><pre>usage: cohort_delivery.py [-h] [--one ONE] [--workers WORKERS]
+                          [--ids IDS [IDS ...]]
+
+Run the frozen source-review cohort through both native repair passes and the
+product retarget.
+
+options:
+  -h, --help           show this help message and exit
+  --one ONE
+  --workers WORKERS
+  --ids IDS [IDS ...]</pre></details><details class="cli"><summary><code>research.knees_mapping_check</code>　固定 knees 映射前后与运动质量复测</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.knees_mapping_check --help</pre><pre>usage: knees_mapping_check.py [-h] [--capture-before] [--report]
+                              [--workers WORKERS]
+
+options:
+  -h, --help         show this help message and exit
+  --capture-before
+  --report
+  --workers WORKERS</pre></details><details class="cli"><summary><code>research.knees_relative_check</code>　原名与独立改名 FBX 比较、SDK 回读及映射回归</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.knees_relative_check --help</pre><pre>usage: knees_relative_check.py [-h] [--verify]
+
+Run original and independently anonymized FBX files through product mapping
+and retarget.
+
+options:
+  -h, --help  show this help message and exit
+  --verify    Read back exported files and compare mappings on the 240-source
+              cohort</pre></details><details class="cli"><summary><code>research.native_blind_evaluation</code>　使用冻结映射和标签的时序盲测</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_blind_evaluation --help</pre><pre>usage: native_blind_evaluation.py [-h] root model_dir
+
+Evaluate a frozen evidence candidate against original-clock human labels and
+the native rules.
+
+positional arguments:
+  root
+  model_dir
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>research.native_data_ablation</code>　本地、真实 SOMA、生成 SOMA 三组的配对统计</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_data_ablation --help</pre><pre>usage: native_data_ablation.py [-h] root output
+
+Compare the three frozen evidence-training arms on identical annotated
+recordings.
+
+positional arguments:
+  root
+  output
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>research.native_fault_pairs</code>　在审定片段注入可复现的故障</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_fault_pairs --help</pre><pre>usage: native_fault_pairs.py [-h] [--seed SEED] folder
+
+Create replayable FBX corruption pairs only inside animator-confirmed clean
+training spans.
+
+positional arguments:
+  folder
+
+options:
+  -h, --help   show this help message and exit
+  --seed SEED</pre></details><details class="cli"><summary><code>research.native_graph_model</code>　家族留出图模型候选与基线比较</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_graph_model --help</pre><pre>usage: native_graph_model.py [-h] output
+
+Compare shared parent/child graph messages with the linear ranker on
+historical silver profiles.
+
+positional arguments:
+  output
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>research.native_labels</code>　整理审核标签及有效区间</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_labels --help</pre><pre>usage: native_labels.py [-h] folder
+
+Adjudicate independent animator annotations into original-clock, masked
+training targets.
+
+positional arguments:
+  folder
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>research.native_motion_model</code>　时序预测训练与 ONNX 导出</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_motion_model --help</pre><pre>usage: native_motion_model.py [-h] [--epochs EPOCHS] [--seed SEED] folder
+
+Learn native-chain dynamics from training recordings; evaluate forecasts on
+calibration only.
+
+positional arguments:
+  folder
+
+options:
+  -h, --help       show this help message and exit
+  --epochs EPOCHS
+  --seed SEED</pre></details><details class="cli"><summary><code>research.native_orientation</code>　方向证据覆盖率与修复前后回读</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_orientation --help</pre><pre>usage: native_orientation.py [-h] [--compare-repairs] folder
+
+Signed direction labels and original-clock observability for the native repair
+cohort.
+
+positional arguments:
+  folder
+
+options:
+  -h, --help         show this help message and exit
+  --compare-repairs</pre></details><details class="cli"><summary><code>research.native_recording_overlap</code>　轨迹、镜像及录制重合筛查</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_recording_overlap --help</pre><pre>usage: native_recording_overlap.py [-h] [--all-splits] root output
+
+Screen frozen splits for motion overlap before independent human recording
+identification.
+
+positional arguments:
+  root
+  output
+
+options:
+  -h, --help    show this help message and exit
+  --all-splits</pre></details><details class="cli"><summary><code>research.native_refreeze</code>　按重合记录重新冻结数据划分</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_refreeze --help</pre><pre>usage: native_refreeze.py [-h] prior overlap destination
+
+Create a distinct corpus version that isolates shared motion without inferring
+actor identity.
+
+positional arguments:
+  prior
+  overlap
+  destination
+
+options:
+  -h, --help   show this help message and exit</pre></details><details class="cli"><summary><code>research.native_release_evaluation</code>　自动／固定映射／固定证据回放与人工结果统计</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_release_evaluation --help</pre><pre>usage: native_release_evaluation.py [-h] {run,score} ...
+
+Run a frozen package on the adjudicated blind recordings and score real
+production outcomes.
+
+positional arguments:
+  {run,score}
+
+options:
+  -h, --help   show this help message and exit</pre></details><details class="cli"><summary><code>research.native_repair_corpus</code>　构建冻结选材和基线清单</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_repair_corpus --help</pre><pre>usage: native_repair_corpus.py [-h] --output OUTPUT [--identities IDENTITIES]
+
+Freeze the approved FBX cohort and prepare independent animator review
+assignments.
+
+options:
+  -h, --help            show this help message and exit
+  --output OUTPUT
+  --identities IDENTITIES
+                        Reviewed recording and actor IDs keyed by source path</pre></details><details class="cli"><summary><code>research.native_repair_evidence</code>　批量提取源骨架运动证据</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_repair_evidence --help</pre><pre>usage: native_repair_evidence.py [-h] [--workers WORKERS] manifest
+
+Export per-frame source evidence for the frozen local repair dataset.
+
+positional arguments:
+  manifest
+
+options:
+  -h, --help         show this help message and exit
+  --workers WORKERS</pre></details><details class="cli"><summary><code>research.native_repair_report</code>　生成训练与修复审计报告</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_repair_report --help</pre><pre>usage: native_repair_report.py [-h] folder
+
+Generate the offline audit from recorded SDK results, model artifacts and
+annotation counts.
+
+positional arguments:
+  folder
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>research.native_rule_regression</code>　固定训练样例的规则修复回归</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.native_rule_regression --help</pre><pre>usage: native_rule_regression.py [-h] [--workers WORKERS] root
+
+Run the packaged baseline on eligible training clips without using any blind
+recording.
+
+positional arguments:
+  root
+
+options:
+  -h, --help         show this help message and exit
+  --workers WORKERS</pre></details><details class="cli"><summary><code>research.review_native</code>　构建独立审核页和导入签名标注</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.review_native --help</pre><pre>usage: review_native.py [-h]
+                        [--import-review IMPORT_REVIEW [IMPORT_REVIEW ...]]
+                        folder
+
+Build two offline animator review pages and import identity-checked review
+exports.
+
+positional arguments:
+  folder
+
+options:
+  -h, --help            show this help message and exit
+  --import-review IMPORT_REVIEW [IMPORT_REVIEW ...]</pre></details><details class="cli"><summary><code>research.soma_reference</code>　按许可及参考元数据转换 SOMA 文件并做回读</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.soma_reference --help</pre><pre>usage: soma_reference.py [-h] metadata output
+
+Convert an authorized SOMA BVH reference at original proportion and tick
+times.
+
+positional arguments:
+  metadata
+  output
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>research.soma_training_pool</code>　整理可用外部训练样本</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.soma_training_pool --help</pre><pre>usage: soma_training_pool.py [-h] selection output
+
+Assemble reviewed SOMA training cases with their original capture/generation
+provenance.
+
+positional arguments:
+  selection
+  output
+
+options:
+  -h, --help  show this help message and exit</pre></details><details class="cli"><summary><code>research.train_native_evidence</code>　训练带人工监督的证据模型</summary><p>工作区入口。</p><pre>Set-Location -LiteralPath $repo
+py -3.10 -m research.train_native_evidence --help</pre><pre>usage: train_native_evidence.py [-h] [--epochs EPOCHS] [--external EXTERNAL]
+                                [--arm {local,real,real-generated}]
+                                folder
+
+Fine-tune the pretrained chain encoder on independently reviewed native-clock
+annotations.
+
+positional arguments:
+  folder
+
+options:
+  -h, --help            show this help message and exit
+  --epochs EPOCHS
+  --external EXTERNAL
+  --arm {local,real,real-generated}</pre></details><p>查询子命令时，在子命令后加 <code>--help</code>。例如 <code>fbxpipe.cli retarget-mesh --help</code> 可查看目标蒙皮 FBX、源／目标档案与 take 的完整参数。<code>rig_v2.pipeline prepare-blaze</code> 生成宿主准备数据。<code>rig_v2.mapping</code> 与 <code>rig_v2.transfer</code> 由其他模块调用，直接以 -m 启动不会提交求解任务。</p></section><section><h2>本次调用验证</h2><p>在隔离的任务目录重跑了 hips 单片双单位转换、服务读取映射、确认 Profile、求解、局部 FK 编辑并下载厘米制 FBX。棒球样例完成源骨架修复及 ONNX 推理。旧 UMF 的 90 帧演示通过格式校验并导出 BVH。已测指定帧段的关节链平面分析和 4 帧双视角视频。宿主的精度数字引用已有验收记录；本次未重新烘焙三个宿主，也未重训或执行整库批次。</p></section></main><script>const box=document.getElementById('filter');box.addEventListener('input',()=>{const query=box.value.toLowerCase().trim();document.querySelectorAll('.cli').forEach(row=>{row.hidden=!row.querySelector('summary').textContent.toLowerCase().includes(query)})});</script></body></html>

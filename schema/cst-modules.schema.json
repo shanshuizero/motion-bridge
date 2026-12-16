@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cst-modules.schema.json",
+  "title": "CST modular skeleton record",
+  "description": "记录某源骨架全部蒙皮骨骼的模块分类、CST slot 映射，以及 A-pose(bind) 与 T-pose(canonical) 两套局部/世界变换。",
+  "type": "object",
+  "required": ["source", "modules", "pose_modes", "bones"],
+  "properties": {
+    "source": {
+      "type": "object",
+      "required": ["bone_count", "coordinate"],
+      "properties": {
+        "file": {"type": "string"},
+        "armature": {"type": "string"},
+        "bone_count": {"type": "integer", "minimum": 1},
+        "mesh_count": {"type": "integer"},
+        "skinned_bone_count": {"type": "integer"},
+        "deform_bone_count": {"type": "integer"},
+        "frame": {"type": "integer"},
+        "ground_shift_m": {"type": "number"},
+        "coordinate": {
+          "type": "object",
+          "required": ["up", "forward", "unit", "handedness"],
+          "properties": {
+            "up": {"enum": ["X", "Y", "Z"]},
+            "forward": {"enum": ["X", "Y", "Z"]},
+            "unit": {"enum": ["m", "cm", "mm"]},
+            "source_unit": {"enum": ["m", "cm", "mm"]},
+            "handedness": {"enum": ["right", "left"]}
+          }
+        }
+      }
+    },
+    "modules": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["default", "count"],
+        "properties": {
+          "default": {"type": "boolean"},
+          "count": {"type": "integer", "minimum": 0},
+          "description": {"type": "string"}
+        }
+      }
+    },
+    "summary": {"type": "object"},
+    "pose_modes": {
+      "type": "object",
+      "required": ["bind", "canonical"],
+      "properties": {
+        "bind": {"type": "string"},
+        "canonical": {"type": "string"}
+      }
+    },
+    "cst_slots": {
+      "type": "object",
+      "description": "CST canonical 关节名 -> 源骨骼名（null 表示合成标记点）。",
+      "additionalProperties": {"type": ["string", "null"]}
+    },
+    "bones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "parent", "module", "subtype", "deform", "skinned", "a_pose", "t_pose"],
+        "properties": {
+          "name": {"type": "string"},
+          "parent": {"type": ["string", "null"]},
+          "module": {"enum": ["core", "fingers", "face", "body_helpers", "controls"]},
+          "subtype": {"type": "string"},
+          "deform": {"type": "boolean"},
+          "skinned": {"type": "boolean"},
+          "cst_slot": {"type": ["string", "null"]},
+          "mirror": {"type": ["string", "null"]},
+          "a_pose": {"$ref": "#/$defs/pose"},
+          "t_pose": {"$ref": "#/$defs/pose"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "pose": {
+      "type": "object",
+      "required": ["t", "q", "world"],
+      "properties": {
+        "t": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "q": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+        "world": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+      }
+    }
+  }
+}

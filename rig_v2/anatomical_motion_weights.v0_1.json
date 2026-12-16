@@ -1,0 +1,227 @@
+{
+  "schema": "motion-bridge.anatomical-motion-weights@0.1",
+  "status": "engineering_initialization_for_calibration",
+  "runtime_units": {
+    "angle": "rad",
+    "length": "m",
+    "time": "s",
+    "profile_angle_parameters": "deg"
+  },
+  "group_order": [
+    "root",
+    "lower_chain",
+    "foot_axes",
+    "contact_clearance",
+    "spine_head",
+    "upper_chain",
+    "temporal"
+  ],
+  "phase_weights": {
+    "settled_support": [
+      0.1,
+      0.2,
+      0.17,
+      0.23,
+      0.12,
+      0.08,
+      0.1
+    ],
+    "loading_response": [
+      0.13,
+      0.23,
+      0.16,
+      0.2,
+      0.1,
+      0.08,
+      0.1
+    ],
+    "push_off": [
+      0.12,
+      0.23,
+      0.19,
+      0.17,
+      0.1,
+      0.08,
+      0.11
+    ],
+    "swing": [
+      0.12,
+      0.25,
+      0.2,
+      0.12,
+      0.1,
+      0.09,
+      0.12
+    ],
+    "pivot": [
+      0.13,
+      0.19,
+      0.2,
+      0.19,
+      0.1,
+      0.08,
+      0.11
+    ],
+    "flight": [
+      0.19,
+      0.25,
+      0.12,
+      0.13,
+      0.11,
+      0.08,
+      0.12
+    ],
+    "reach_grasp": [
+      0.1,
+      0.12,
+      0.08,
+      0.14,
+      0.13,
+      0.31,
+      0.12
+    ]
+  },
+  "task_shares": {
+    "root": {
+      "trajectory": 0.3,
+      "relative_height": 0.25,
+      "heading": 0.3,
+      "tilt": 0.15
+    },
+    "lower_chain": {
+      "hip_swing_twist": 0.22,
+      "knee_flexion_or_reach": 0.28,
+      "bend_plane": 0.15,
+      "ankle_relative_track": 0.25,
+      "bilateral_relation": 0.1
+    },
+    "foot_axes": {
+      "independent_heading": 0.22,
+      "ankle_pitch_and_sole_roll": 0.23,
+      "knee_foot_coupling": 0.35,
+      "forefoot_roll": 0.2
+    },
+    "contact_clearance": {
+      "position_or_pivot": 0.55,
+      "clearance": 0.25,
+      "tangential_slip": 0.2
+    },
+    "spine_head": {
+      "spine_arc": 0.45,
+      "chest_relative_pelvis": 0.25,
+      "neck_head_orientation": 0.25,
+      "look_or_face": 0.05
+    },
+    "upper_chain": {
+      "shoulder_girdle": 0.15,
+      "elbow_bend_and_plane": 0.25,
+      "wrist_relative_position": 0.25,
+      "palm_or_wrist_orientation": 0.2,
+      "digits_and_hand_relationship": 0.15
+    },
+    "temporal": {
+      "velocity": 0.35,
+      "acceleration": 0.35,
+      "jerk": 0.2,
+      "event_time": 0.1
+    }
+  },
+  "normalizers": {
+    "joint_flexion_deg": 8,
+    "spine_or_head_deg": 7,
+    "direction_deg": 8,
+    "axial_twist_deg": 12,
+    "knee_foot_coupling_deg": 10,
+    "limb_relative_position_fraction_of_chain_length": 0.025,
+    "root_position_fraction_of_mean_leg_length": 0.025,
+    "contact_position_m": 0.01,
+    "clearance_m": 0.008,
+    "event_time_s": 0.05,
+    "angular_velocity_rad_s": 1,
+    "angular_acceleration_rad_s2": 10,
+    "angular_jerk_rad_s3": 100,
+    "relative_velocity_chain_lengths_s": 0.2,
+    "relative_acceleration_chain_lengths_s2": 2,
+    "relative_jerk_chain_lengths_s3": 20
+  },
+  "evidence_confidence_caps": {
+    "explicit_measured_markers_or_approved_contact": 1,
+    "calibrated_segment_axes": 0.85,
+    "geometry_chord": 0.8,
+    "uncalibrated_rotation_increment": 0.3,
+    "leg_plane_estimated_foot_heading": 0.35,
+    "ankle_height_speed_only_contact": 0.5,
+    "missing": 0
+  },
+  "reliability": {
+    "knee_flex_smoothstep_deg": [
+      5,
+      20
+    ],
+    "knee_ground_projection_smoothstep_norm": [
+      0.1,
+      0.35
+    ],
+    "foot_ground_projection_smoothstep_norm": [
+      0.12,
+      0.35
+    ],
+    "pole_branch_transport_max_gap_s": 0.2,
+    "motion_window_s": 0.6,
+    "window_overlap_s": 0.2,
+    "phase_blend_s": [
+      0.08,
+      0.16
+    ],
+    "robust_loss": "huber",
+    "huber_threshold_normalized": 1.5
+  },
+  "knee_foot_coupling": {
+    "angle_reference": "deviation_from_calibrated_phase_baseline",
+    "horizontal_yaw_soft_deadband_deg": {
+      "settled_support": 12,
+      "loading_response": 14,
+      "push_off": 18,
+      "swing": 18,
+      "pivot": 25
+    },
+    "out_of_plane_soft_deadband_deg": {
+      "settled_support": 10,
+      "loading_response": 12,
+      "push_off": 15,
+      "swing": 15,
+      "pivot": 20
+    },
+    "review_yaw_excursion_deg": 30,
+    "minimum_paired_confidence_for_review": 0.35,
+    "clinical_limit": false
+  },
+  "contact": {
+    "hard_anchor_requires_verified_contact": true,
+    "one_point_uses_pivot_orientation_dof": true,
+    "moving_support_use_object_frame": true,
+    "near_stationary_ankle_is_provisional_only": true
+  },
+  "hard": [
+    "fixed_target_hierarchy_and_nonroot_offsets",
+    "target_rig_joint_and_contact_patch_feasibility",
+    "no_confirmed_support_penetration_above_numerical_tolerance",
+    "no_unexplained_limb_branch_flip"
+  ],
+  "calibration": {
+    "split": [
+      "actor",
+      "skeleton_family",
+      "source_take"
+    ],
+    "metrics": [
+      "flexion_mae",
+      "relative_motion_amplitude_error",
+      "toe_knee_yaw_p95_and_confidence_coverage",
+      "contact_event_f1_and_drift",
+      "pole_continuity",
+      "actual_skin_penetration",
+      "first_last_pose_error"
+    ]
+  }
+}

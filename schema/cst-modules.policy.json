@@ -1,0 +1,62 @@
+{
+  "version": "CST-modules-1.0",
+  "description": "CST 模块化骨架扩展策略：在保留源 bind pose 的前提下，用模块记录全部蒙皮骨骼，并提供 A-pose(bind) / T-pose(canonical) 两套姿态。",
+  "pose_roles": {
+    "bind": "源骨架作者空间（MetaHuman 默认 A-pose）；用于源动画的 rest_q 与写回。",
+    "canonical": "CST 标准 rest（T-pose）；用于映射记录、测量、跨源统一与 retarget 目标。"
+  },
+  "modules": {
+    "core": {
+      "default": true,
+      "description": "CST 30 关节核心；含 cst_slot 的源骨映射到 canonical 63 关节。",
+      "contains": ["body_core"],
+      "notes": "没有 cst_slot 的核心细节骨（如 spine_02/04、neck_02）仍记录，供 5→3 脊柱重采样或扩展 CST spine5 使用。"
+    },
+    "fingers": {
+      "default": true,
+      "description": "手指主链默认开启；finger_helper 为可选细节。",
+      "contains": ["core_finger", "finger_helper"],
+      "notes": "core_finger 30 根映射 CST std（3 节/指）；helper（metacarpal/bulge/mcp 等）默认关闭。"
+    },
+    "face": {
+      "default": false,
+      "description": "面部独立模块（FACIAL_*），不进入身体 retarget；按需启用或交给面部系统。",
+      "contains": ["facial"],
+      "notes": "只有 FACIAL_L_Eye / FACIAL_R_Eye / FACIAL_C_Jaw 有 CST full slot。"
+    },
+    "body_helpers": {
+      "default": false,
+      "description": "可选修型模块：twist / corrective / 身体辅助 / 脚趾。",
+      "contains": ["twist", "corrective", "body_helper", "toe"],
+      "notes": "需要扭转分配、corrective 驱动或与源拓扑一一对应时启用。"
+    },
+    "controls": {
+      "default": false,
+      "description": "CTRL_/FRM_/GRP_ 控制/引导骨；不参与蒙皮。",
+      "contains": ["control"]
+    }
+  },
+  "assignment_rules": {
+    "facial_prefix": "FACIAL_",
+    "control_prefixes": ["CTRL_", "FRM_", "GRP_", "GUI_"],
+    "finger_core_pattern": "^(thumb|index|middle|ring|pinky)_0[1-3]_[lr]$",
+    "toe_or_ball_regex": "(toe|ball)",
+    "twist_regex": "twist",
+    "corrective_regex": "corrective",
+    "body_core_regex": "^(root|pelvis|head|neck_0[12]|spine_0[1-5]|(clavicle|upperarm|lowerarm|hand|thigh|calf|foot)_[lr])$",
+    "fallback_module": "body_helpers"
+  },
+  "extension_rules": [
+    "新源骨架：每根骨骼必须落到一个 module；无法分类的放入 body_helpers 并标记 subtype=unclassified。",
+    "能对应 CST 63 关节的骨骼填写 cst_slot；其余保持 null，但仍记录 parent/transform。",
+    "左右骨骼填写 mirror；命名保持源命名，不强制改名为 CST。",
+    "必须同时记录 bind（源默认/动画空间）与 canonical（T-pose）两套局部 t/q。",
+    "canonical T-pose 的生成必须补偿每根骨骼的 rest_q；只转动指定链（如手臂），其余骨骼保持 bind 局部变换。",
+    "记录单位/坐标轴/接地偏移；所有 t/q 使用米、右手、Y-up、+Z 前。"
+  ],
+  "consumption": {
+    "body_retarget": "modules=[core,fingers]；source bind=A-pose → CST canonical=T-pose；写回目标 rig 时反算。",
+    "face": "modules=[face] 独立驱动；不参与身体 retarget。",
+    "helpers": "按需启用 body_helpers：twist 可由父骨旋转分配，corrective 可由驱动/烘焙生成；不启用时忽略。"
+  }
+}

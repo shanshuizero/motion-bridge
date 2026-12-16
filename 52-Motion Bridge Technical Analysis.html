@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion Bridge Technical Analysis</title>
+<style>
+:root{color-scheme:light;--ink:#182530;--muted:#435465;--line:#ccd7df;--paper:#fff;--accent:#105556;--shade:#edf6f4}
+*{box-sizing:border-box}html{scroll-padding-top:20px}body{margin:0;background:#f2f5f7;color:var(--ink);font:16px/1.64 system-ui,sans-serif}
+header,main,footer{padding:26px clamp(18px,5vw,60px)}header{background:#153439;color:#fff}header p{color:#dcebe8}
+h1,h2,h3{line-height:1.25}h1{font-size:clamp(2rem,5vw,3rem);margin:0 0 12px}h2{font-size:1.65rem;margin:0 0 16px;color:var(--accent)}h3{font-size:1.12rem;margin:24px 0 10px}
+p{margin:7px 0 14px}a{color:#135456;text-underline-offset:3px}a:focus-visible,summary:focus-visible{outline:3px solid #127b73;outline-offset:4px}
+.shell{max-width:1440px;margin:auto;background:var(--paper)}.layout{display:grid;grid-template-columns:240px minmax(0,1fr)}
+nav{border-right:1px solid var(--line);background:#f7fafb;padding:24px 18px}nav>div{position:sticky;top:18px}
+nav a{display:block;padding:5px 7px;margin:1px 0}nav a:hover{background:var(--shade)}.skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:white;padding:4px}
+section{padding:6px 0 26px;margin:0 0 20px;border-bottom:1px solid var(--line)}.src{margin:12px 0;color:var(--muted);font-size:.87rem}.src a{margin-right:12px;display:inline-block}.meta{font-size:.9rem}
+table{width:100%;border-collapse:collapse;margin:12px 0;line-height:1.52}caption{text-align:left;font-weight:650;margin-bottom:6px}th,td{padding:9px 11px;border:1px solid var(--line);vertical-align:top;text-align:left}
+thead th{background:var(--shade)}tbody th{background:#f7fafb}.scroll{overflow:auto}li{margin:4px 0}ul,ol{padding-left:24px}
+code{font: .88em ui-monospace,monospace;overflow-wrap:anywhere}pre{background:#eef3f6;padding:12px;overflow:auto;line-height:1.5}
+.flow{padding:0;display:flex;gap:8px;flex-wrap:wrap;list-style:none}.flow li{padding:7px 11px;background:var(--shade);border:1px solid var(--line);border-radius:4px}.flow li+li::before{content:"→ ";color:var(--accent)}
+footer{background:#edf2f4}dt{font-weight:700}dd{margin:0 0 8px}
+@media(max-width:840px){.layout{display:block}nav{border-right:0;border-bottom:1px solid var(--line)}nav div{display:flex;flex-wrap:wrap;gap:3px}th,td{padding:7px}}
+@media print{body,header,footer{background:white;color:black}header p{color:black}.layout{display:block}nav,.skip{display:none}header,main,footer{padding:10px}a{color:black}h2,h3{break-after:avoid}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<a href="#content" class="skip">Skip to content</a>
+<div class="shell">
+<header>
+  <p class="meta">Technical report · 30 November 2026</p>
+  <h1>Motion Bridge</h1>
+  <p>Current functions, operating principles, and test results</p>
+</header>
+<div class="layout">
+<nav aria-label="Contents"><div>
+  <a href="#scope">01 Scope and status</a>
+  <a href="#runtime">02 Architecture and runtime</a>
+  <a href="#input">03 File input and mapping</a>
+  <a href="#reference">04 Standard rig and T-pose</a>
+  <a href="#evidence">05 Motion evidence</a>
+  <a href="#solve">06 V2 motion transfer</a>
+  <a href="#records">07 Data and outputs</a>
+  <a href="#editing">08 Preview and edits</a>
+  <a href="#dcc">09 DCC control transfer</a>
+  <a href="#cli">10 Command-line functions</a>
+  <a href="#tests">11 Tests and limits</a>
+  <a href="#operate">12 Operating steps</a>
+  <a href="#terms">13 Terms and writing rules</a>
+</div></nav>
+<main id="content">
+<section id="scope">
+<h2>01 Scope and status</h2>
+<p>Motion Bridge transfers biped motion between rigs with different names, reference axes, and bone lengths.</p>
+<p>The desktop workbench uses the V2 unified biped as its intermediate rig.</p>
+<p>The MetaHuman command-line path uses a separate reference bundle.</p>
+<p>Both paths use joint slots from the Canonical Skeleton Template (CST).</p>
+<p>Digital content creation (DCC) applications use connectors to receive target control tracks.</p>
+<ol class="flow" aria-label="Desktop workflow">
+<li>Source file</li><li>Joint map</li><li>Motion evidence</li><li>V2 solve</li><li>Pose edit</li><li>Target solve</li><li>DCC write and readback</li>
+</ol>
+<div class="scroll"><table>
+<caption>Current function groups</caption>
+<thead><tr><th scope="col">Group</th><th scope="col">Current function</th><th scope="col">Evidence status</th></tr></thead>
+<tbody>
+<tr><th scope="row">Desktop workbench</th><td>It reads FBX, BVH, GLB, and glTF.</td><td>Tests cover import, mapping, edits, and dual-unit FBX export.</td></tr>
+<tr><th scope="row">Maya and Blaze</th><td>The connector writes native FK, IK, pole, and switch curves.</td><td>Tests cover four limbs and both switch directions.</td></tr>
+<tr><th scope="row">Blender and Rigify</th><td>The connector creates an Action and an NLA track.</td><td>The current sample exceeds the pose error limits.</td></tr>
+<tr><th scope="row">3ds Max and Biped</th><td>The connector creates a native Biped layer for FK.</td><td>The current sample exceeds the pose error limits.</td></tr>
+<tr><th scope="row">FBX SDK commands</th><td>The CLI builds reference bundles and applies library edits.</td><td>Tests cover take timing, bind data, and sample deformation.</td></tr>
+<tr><th scope="row">Evaluation tools</th><td>They measure mapping, motion evidence, and target pose quality.</td><td>Independent label coverage remains a release condition.</td></tr>
+</tbody></table></div>
+<p class="src"><a href="49-Motion%20Bridge产品版实施与校验记录.md">Product test record</a><a href="product/workflow.py">Workbench workflow</a><a href="fbxpipe/cli.py">FBX commands</a></p>
+</section>
+
+<section id="runtime">
+<h2>02 Architecture and runtime</h2>
+<h3>Process boundaries</h3>
+<ul>
+<li>Tauri 2 opens the desktop window with Microsoft Edge WebView2.</li>
+<li>React and TypeScript manage mapping, pose edits, and job status.</li>
+<li>Three.js displays the source, V2, and target skeletons.</li>
+<li>Rust manages file selection, window creation, and single-instance startup.</li>
+<li>Rust also starts the Python service as a separate process.</li>
+<li>The service binds its HTTP interface to <code>127.0.0.1</code>.</li>
+<li>The desktop and connectors read the service address from <code>connection.json</code>.</li>
+<li>Clients send a bearer token with their requests.</li>
+<li>The service runs each compute task in a new Python process.</li>
+<li>The service holds incomplete output in a staging directory.</li>
+<li>It publishes the result directory after the worker succeeds.</li>
+<li>The job API reports progress and accepts compute task cancellation.</li>
+<li>A connector uses long polling to receive DCC events.</li>
+<li>Each host runs its scene commands on its main thread.</li>
+</ul>
+<h3>Local runtime and build versions</h3>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Layer</th><th scope="col">Local evidence</th></tr></thead>
+<tbody>
+<tr><th scope="row">Operating system</th><td>Windows 11 24H2, x64, build 26100</td></tr>
+<tr><th scope="row">Desktop</th><td>Tauri 2.12.7, React 19.2.0, Three.js 0.185.0</td></tr>
+<tr><th scope="row">Installed solver</th><td>Python 3.10.20, FBX SDK bindings 2020.3.9, NumPy 1.26.4, pygltflib 1.16.5</td></tr>
+<tr><th scope="row">Build tools</th><td>Rust 1.100.0, MSVC x64, Windows SDK, Node.js, npm</td></tr>
+<tr><th scope="row">Host tests</th><td>Maya 2025.3.2, Blender 5.1.2, 3ds Max 2024.2.11</td></tr>
+</tbody></table></div>
+<p>The installed engine matched the source files for input, solving, transfer, the service, and the Maya adapter.</p>
+<p>The latest local build contains the new root selection prompt.</p>
+<p>The installed executable has a different hash from that build.</p>
+<p>The updated installed engine already selects the main branch for the reported MetaHuman file.</p>
+<p>Windows stores the default task directory under <code>%LOCALAPPDATA%\Motion Bridge\projects</code>.</p>
+<p>The packaged engine includes the reference FBX files, the rig definition, and the local model files.</p>
+<p class="src"><a href="desktop/src-tauri/src/main.rs">Rust process management</a><a href="desktop/package.json">Frontend versions</a><a href="desktop/rust-toolchain.toml">Rust version</a><a href="product/service.py">Service and job lifecycle</a><a href="product/connection.py">Connector transport</a><a href="../work/mb-fbx-multi-root/verification.json">Installed engine check</a></p>
+</section>
+
+<section id="input">
+<h2>03 File input and mapping</h2>
+<h3>File readers</h3>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Input</th><th scope="col">Method</th></tr></thead>
+<tbody>
+<tr><th scope="row">FBX</th><td>The SDK evaluates transforms at source stack ticks. The reader converts the scene axes and units to the common space.</td></tr>
+<tr><th scope="row">BVH</th><td>The reader uses the file channel order and frame time. The user supplies the unit scale and up axis.</td></tr>
+<tr><th scope="row">GLB or glTF</th><td>The reader decodes skin and animation accessors. It handles sparse data and STEP, LINEAR, and CUBICSPLINE interpolation.</td></tr>
+<tr><th scope="row">Time</th><td>The workbench retains the FBX take origin. The glTF reader uses seconds and defaults to 30 samples per second.</td></tr>
+</tbody></table></div>
+<h3>FBX branch selection</h3>
+<p>The FBX SDK can include mesh group nodes in its skeleton list.</p>
+<p>The workbench counts the joints under each skeleton root.</p>
+<p>It selects the only large branch when the branch contains a complete named body.</p>
+<p>The current rule treats a branch with five joints or fewer as a small branch.</p>
+<p>The workbench requests a selection when two large branches remain.</p>
+<p>An explicit user selection has priority.</p>
+<p>An older desktop build can show an empty mapping view while it waits for a root selection.</p>
+<p>The current interface shows the available roots when it needs a selection.</p>
+<p>The reported empty-view case uses <code>1B_BaseCatch_Down_BackHand_Delay.fbx</code>.</p>
+<p>This FBX contains 342 joints under <code>root</code>.</p>
+<p>It also contains three static nodes under <code>export_geo_GRP</code>.</p>
+<p>The installed worker selected <code>root</code> and read all 36 samples at 30 fps.</p>
+<h3>Joint slot selection</h3>
+<ol>
+<li>The workbench first generates automatic joint candidates.</li>
+<li>The local ranker scores candidates when it has a compatible model.</li>
+<li>The workbench uses naming and chain rules when it has no model file.</li>
+<li>The ranker uses names, side labels, joint height, local offsets, depth, and the number of children.</li>
+<li>The ranker also uses short character sequences from joint and parent names.</li>
+<li>Chain rules check ancestry, side, and joint slot uniqueness.</li>
+<li>Named rules distinguish a motion root from the pelvis.</li>
+<li>Some adapters permit a thigh and pelvis to share a carrier joint.</li>
+<li>Explicit VRM tags replace the corresponding automatic slots.</li>
+<li>A confirmed profile takes priority over the automatic result.</li>
+<li>The workbench can reuse a confirmed profile for a compatible layout.</li>
+<li>The workbench shows candidates and their scores for review.</li>
+<li>The user can change slot assignments and mirror a named joint match.</li>
+</ol>
+<p>The ranker fits a regularized linear model on the CPU.</p>
+<p>The training code gives extra weight to labeled joints.</p>
+<p>It balances data from different skeleton families.</p>
+<p>A ranking score gives the order of candidates for a slot.</p>
+<p>The workbench uses the chain rules to check the complete mapping.</p>
+<p>Confirmation makes the chosen mapping available to later solves.</p>
+<p class="src"><a href="fbxpipe/readers.py">FBX and BVH readers</a><a href="fbxpipe/gltf.py">glTF reader</a><a href="product/workflow.py">Branch and profile selection</a><a href="rig_v2/mapping.py">Ranker and chain rules</a><a href="../work/mb-fbx-multi-root/verification.json">MetaHuman branch test</a></p>
+</section>
+
+<section id="reference">
+<h2>04 Standard rig and T-pose</h2>
+<p>The current V2 rig defines a 1.70 m reference height.</p>
+<p>The rig definition contains 28 joints, 31 markers, and 23 proxy meshes.</p>
+<p>The rig definition also contains 26 named chains.</p>
+<p>The world uses a right-handed coordinate system.</p>
+<p>The positive Y axis points up.</p>
+<p>The positive Z axis points forward.</p>
+<p>The positive X axis points to the character's left.</p>
+<p>The floor has a Y coordinate of zero.</p>
+<p>The solver uses meters and <code>xyzw</code> quaternions.</p>
+<p>The authored pose contains approximately six degrees of knee flexion.</p>
+<p>The authored pose contains approximately 4.2 degrees of elbow flexion.</p>
+<p>The FBX files store static joint axes in <code>PreRotation</code>.</p>
+<p>Joint offsets determine the lengths and attachment points.</p>
+<p>Palm, sole, heel, ball, and toe markers support orientation and contact checks.</p>
+<p>The proxy meshes give the solver a foot surface for floor tests.</p>
+<h3>Source reference calibration</h3>
+<ul>
+<li>The workbench displays the original source pose and the adjusted T-pose.</li>
+<li>The calibration changes source local rotations.</li>
+<li>It keeps the source joint offsets.</li>
+<li>It fits a palm frame from finger-root samples when it finds valid points.</li>
+<li>It fits a sole frame from low and slow forefoot samples.</li>
+<li>It can use toe width and the reference foot pitch when ground evidence is weak.</li>
+<li>The preview measures the hand and foot errors against the V2 reference.</li>
+<li>The profile stores local T-pose rotations, terminal axes, and the take used for calibration.</li>
+<li>It also stores the topology and the target reference identity.</li>
+<li>Compatible reuse checks the same joint names, parent links, and corresponding local offsets.</li>
+</ul>
+<p>Different exports of the same rig can contain different initial rotations.</p>
+<p>The compatible profile check permits this difference.</p>
+<p>A change to the target palm or sole axes changes the calibration identity.</p>
+<p class="src"><a href="../base_joint/unified_biped_v2/rig.json">V2 rig definition</a><a href="product/tpose.py">Source calibration</a><a href="rig_v2/transfer.py">Target rig loader</a><a href="../umf-data/motion-bridge-mapping-tpose-20261127/verification.json">Profile reuse test</a></p>
+</section>
+
+<section id="evidence">
+<h2>05 Motion evidence</h2>
+<h3>Coordinates and rates</h3>
+<p>The extractor records native transforms, pose guides, and validity flags with the original sample times.</p>
+<p>It measures points in world space.</p>
+<p>It also measures points in moving pelvis and chest frames.</p>
+<p>Leg length provides a scale for relative distance comparisons.</p>
+<p>The first time derivative gives velocity.</p>
+<p>The second time derivative gives acceleration.</p>
+<p>The third time derivative gives jerk.</p>
+<p>The chain archive stores rates in meters per second, meters per second squared, and meters per second cubed.</p>
+<p>The measurement excludes a derivative when neighboring samples lack valid data.</p>
+<p>The code unwraps circular angles within each valid interval before it takes derivatives.</p>
+<p>A Gaussian filter uses acceleration and jerk to set the correction strength.</p>
+<p>The filter uses time in seconds.</p>
+<p>It protects selected motion peaks, cuts, and support boundaries.</p>
+<p>The Gaussian weights decrease as the time distance increases.</p>
+<p>The filter excludes samples across cuts.</p>
+<p>The filter limits the correction distance for each trajectory.</p>
+<h3>Chains and angles</h3>
+<p>The rig groups the 26 chains as follows.</p>
+<ul>
+<li>Five central chains cover the trunk, trunk to neck, chest to head, neck to head, and face direction.</li>
+<li>Each arm has complete, basic, and distal chains.</li>
+<li>Each leg has complete, basic, and distal chains.</li>
+<li>Each foot adds a foot chain, a heel–ankle–toe chain, and a knee–ankle–toe chain.</li>
+<li>Three more chains compare both hands, both feet, and the full body.</li>
+</ul>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Group</th><th scope="col">Points and measures</th></tr></thead>
+<tbody>
+<tr><th scope="row">Torso and head</th><td>Pelvis, spine, chest, neck, and head. The solver measures lean and the head–neck–chest angle.</td></tr>
+<tr><th scope="row">Complete arm</th><td>Clavicle, upper arm, elbow, wrist, and palm. The solver measures reach, flexion, and palm direction.</td></tr>
+<tr><th scope="row">Basic arm</th><td>Upper arm, elbow, and wrist. These points give a bend plane and a signed pole angle.</td></tr>
+<tr><th scope="row">Distal arm</th><td>Forearm, wrist, and palm. This chain gives the orientation of the hand.</td></tr>
+<tr><th scope="row">Complete leg</th><td>Thigh, knee, ankle, ball, and toe. The solver measures limb extension and heel or toe support.</td></tr>
+<tr><th scope="row">Basic leg</th><td>Thigh, knee, and ankle. These points give knee flexion and the leg bend plane.</td></tr>
+<tr><th scope="row">Distal leg and foot</th><td>Knee, ankle, toe, and heel landmarks give sole direction, foot pitch, and foot yaw.</td></tr>
+<tr><th scope="row">Whole body</th><td>Pelvis, chest, neck, head, shoulders, wrists, hips, and ankles give a common pose description.</td></tr>
+<tr><th scope="row">Bilateral relations</th><td>The descriptor compares hand span and foot span.</td></tr>
+</tbody></table></div>
+<p>The posture code measures a three-point angle at the middle point.</p>
+<p>It forms two vectors from the middle point to the outer points.</p>
+<p>It uses the dot product of the two unit vectors to calculate the angle.</p>
+<p>The XZ projection removes the vertical component for the ankle–thigh–pelvis angle.</p>
+<p>Each side also has wrist–upper arm–pelvis and ankle–thigh–chest angles.</p>
+<p>The head–pelvis–ankle angle describes each leg in relation to the upper body.</p>
+<p>The toe–ankle–knee angle uses the forefoot point when the source has no toe tip.</p>
+<p>The code can estimate this angle from a valid sole frame with a lower weight.</p>
+<p>The arm and leg triplets also track elbow and knee flexion.</p>
+<p>The comparison records the source angle, calibrated goal, initial angle, and final angle.</p>
+<p>The foot descriptor measures pitch and ankle flexion in the leg bend plane.</p>
+<p>It measures heading in the ground plane.</p>
+<p>The extractor records raw and estimated sole frames separately.</p>
+<p>A validity flag identifies the evidence available for each measurement.</p>
+<p>The comparison uses the same sample clock for the source and V2.</p>
+<p>It measures angle errors only where both observations are valid.</p>
+<p>The timing report uses correlation to compare selected curves on this clock.</p>
+<p>Some features support reports and checks.</p>
+<p>The V2 solver uses selected features for limb and contact corrections.</p>
+<p>The target solver also uses weighted pose angles to correct the whole body.</p>
+<p>The chain definition also lists tasks such as object-relative hand contact for future uses.</p>
+<p class="src"><a href="fbxpipe/solver.py">Evidence extraction</a><a href="fbxpipe/motion_analysis.py">Motion descriptors</a><a href="fbxpipe/posture.py">Posture triplets</a><a href="fbxpipe/foot_orientation.py">Foot frames</a><a href="rig_v2/fk_intent.py">V2 filter and use of evidence</a></p>
+</section>
+
+<section id="solve">
+<h2>06 V2 motion transfer</h2>
+<h3>Source replay and FK estimate</h3>
+<ol>
+<li>The worker checks that the confirmed profile matches the decoded skeleton.</li>
+<li>It extracts source-relative joint, limb, and body data.</li>
+<li>It replays the native samples through FK, limb IK, and full-body IK.</li>
+<li>It checks the position and rotation errors against the decoded source samples.</li>
+<li>It builds target FK from common slots, current segment directions, and calibrated axes.</li>
+<li>It uses the ratio of target and source leg lengths to scale locomotion.</li>
+<li>It keeps unmapped target joints at their reference local rotations.</li>
+</ol>
+<p>The same source replay gate uses one millimeter and one degree as its limits.</p>
+<h3>IK, pole direction, and limb length</h3>
+<p>The two-bone IK solver uses both target segment lengths.</p>
+<p>The solver projects the middle joint away from the line between the two end points.</p>
+<p>This projection gives the observed pole direction.</p>
+<p>It transfers a reliable pole to the new end-point direction.</p>
+<p>It uses the target reference plane when the measured bend becomes too small.</p>
+<p>A continuity rule limits sudden pole turns.</p>
+<p>The reach limit follows the target minimum bend.</p>
+<pre aria-label="Maximum reach equation">maximum reach = sqrt(a² + b² + 2ab cos(f))
+a, b: Target segment lengths
+f: Minimum flexion. Zero degrees gives a straight limb.</pre>
+<p>The engine uses three degrees as its lower reference guard for a straight authored limb.</p>
+<h3>Contact and final pose</h3>
+<ol>
+<li>The engine uses ankle and forefoot tracks to find stable support intervals.</li>
+<li>It uses a separate inferred-foot path when the source lacks these markers.</li>
+<li>It measures floor height with the lowest point of the foot proxy mesh.</li>
+<li>It projects supported feet to the floor.</li>
+<li>It filters excess knee flexion and refits the legs.</li>
+<li>It locks the ankle position and orientation for accepted stable support intervals.</li>
+<li>It uses the shared vertical reach interval to adjust pelvis height when necessary.</li>
+<li>It uses timed transitions near the ends of each lock.</li>
+<li>It keeps elevated flight outside the verified support locks.</li>
+<li>It returns <code>motion_root</code> to the origin with identity rotation.</li>
+<li>It transfers the locomotion track to <code>pelvis</code>.</li>
+</ol>
+<p>The V2 solver uses kinematic constraints.</p>
+<p>Contact confidence depends on the available measurements.</p>
+<p>Fixed bone lengths and simultaneous foot locks can limit the achievable pose.</p>
+<p class="src"><a href="rig_v2/fk_intent.py">V2 solver recipe 6</a><a href="rig_v2/transfer.py">Source replay, attachments, and root lock</a><a href="rig_v2/orientation.py">Pole continuity and terminal orientation</a><a href="fbxpipe/alignment.py">Two-bone IK</a><a href="../umf-data/motion-bridge-ankle-lock-20261127/ankle-lock-verification.json">Ankle lock test</a></p>
+</section>
+
+<section id="records">
+<h2>07 Data and outputs</h2>
+<p>The workbench stores each solved take in its job result directory.</p>
+<p>The package manifest records the source, the take, the clock, and the model hashes.</p>
+<p>The manifest also records the V2 definition hash and solver recipe.</p>
+<p>The workbench package uses schema <code>motion-bridge.motion-package@1</code>.</p>
+<p>The separate UMF library writer uses version <code>1.3.0</code> for timestamped documents.</p>
+<div class="scroll"><table>
+<caption>Typical files in a workbench result</caption>
+<thead><tr><th scope="col">Artifact</th><th scope="col">Contents</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>profile.json</code>, <code>tpose.json</code></th><td>Joint mapping, source reference adjustments, and comparison data.</td></tr>
+<tr><th scope="row"><code>take.umf/native.npz</code></th><td>Source times, names, positions, and rotations.</td></tr>
+<tr><th scope="row"><code>take.umf/solver.npz</code></th><td>Native and anatomical controls, validity, limb planes, and contact evidence.</td></tr>
+<tr><th scope="row"><code>take.umf/v2.npz</code></th><td>Reference-relative local rotations, root and pelvis translation, world poses, and support flags.</td></tr>
+<tr><th scope="row"><code>chains.npz</code>, <code>motion.npz</code></th><td>Point tracks, angles, rates, masks, and body-space measurements inside the take package.</td></tr>
+<tr><th scope="row"><code>take.umf/pose.npz</code>, <code>take.umf/motion.json</code></th><td>Pose fitting arrays and source-to-V2 feature summaries.</td></tr>
+<tr><th scope="row"><code>leg-intent.npz</code>, <code>fk-ik-stages.npz</code></th><td>Support masks, contact corrections, and intermediate solve stages inside the take package.</td></tr>
+<tr><th scope="row"><code>pose.npz</code>, <code>preview.json</code></th><td>The job pose packet and metadata for the workbench.</td></tr>
+<tr><th scope="row"><code>source.f32</code>, <code>v2.f32</code>, <code>times.f64</code></th><td>Viewport point tracks and the sample clock.</td></tr>
+<tr><th scope="row"><code>motion.m.fbx</code>, <code>motion.cm.fbx</code></th><td>The same V2 animation in meters and centimeters.</td></tr>
+<tr><th scope="row"><code>quality.json</code></th><td>Solver metrics, contact checks, and FBX readback errors.</td></tr>
+<tr><th scope="row"><code>bake-plan.json</code>, <code>bake-plan.npz</code></th><td>DCC binding identity, source times, and target control tracks.</td></tr>
+<tr><th scope="row"><code>writeback.json</code></th><td>The host receipt after a successful control write.</td></tr>
+</tbody></table></div>
+<p>The FBX exporter writes the target pose onto the standard asset.</p>
+<p>It uses the source ticks for FBX inputs.</p>
+<p>It converts timestamps to SDK ticks for other formats.</p>
+<p>It writes pelvis translation and leaves the motion root at its reference.</p>
+<p>The SDK opens each result again and compares it with the solve.</p>
+<p>SDK readback measures export accuracy.</p>
+<p>Pose fit and foot slip measure different properties of the motion.</p>
+<p class="src"><a href="product/workflow.py">Manifest and FBX export</a><a href="rig_v2/transfer.py">NPZ fields and stage records</a><a href="fbxpipe/writer_full.py">FBX writer</a><a href="umf/io.py">UMF format versions</a></p>
+</section>
+
+<section id="editing">
+<h2>08 Preview and edits</h2>
+<p>The mapping window shows the source hierarchy and its CST slots.</p>
+<p>The pose window shows the source, V2, and target together.</p>
+<p>The workbench uses cached float arrays for the viewport.</p>
+<p>It uses the timestamp array for playback and frame selection.</p>
+<p>The viewport can show local axes, the selected chain, and rotation controls.</p>
+<p>The channel panel shows local XYZ translations and rotations relative to the reference pose.</p>
+<p>The workbench supports joint selection, orbit, pan, zoom, and frame fitting.</p>
+<p>The curve panel plots the selected joint's world position.</p>
+<h3>Pose updates</h3>
+<ul>
+<li>A user can rotate a joint in local, parent, or world space.</li>
+<li>An IK edit changes a limb endpoint or pole offset.</li>
+<li>The user can apply changes to one sample or a sample interval.</li>
+<li>Sample ranges start at zero and exclude the final index.</li>
+<li>Optional edge fades reduce the edit weight at the interval boundaries.</li>
+<li>The engine checks that out-of-range world poses keep their values.</li>
+<li>It checks that unselected local rotations and joint offsets keep their values.</li>
+<li>It saves an edit as a new result with a parent job identifier.</li>
+<li>Version controls let the user select an earlier or later result.</li>
+</ul>
+<p>The desktop pose editor focuses on joint-level FK and limb IK changes.</p>
+<p>The command-line library provides take assembly and style parameters.</p>
+<p class="src"><a href="desktop/src/main.tsx">Workbench controls</a><a href="desktop/src/Viewport.tsx">Viewport</a><a href="product/workflow.py">Motion edit checks</a><a href="fbxpipe/edit.py">Library edits</a></p>
+</section>
+
+<section id="dcc">
+<h2>09 DCC control transfer</h2>
+<h3>Target solve</h3>
+<p>The worker reads the selected V2 revision from its pose file.</p>
+<p>It extracts motion evidence again from that revision.</p>
+<p>A prior workbench edit becomes part of the target input.</p>
+<p>The host captures the target reference positions, orientations, and control spaces.</p>
+<p>The worker uses the target's own bone lengths and parent attachments.</p>
+<p>It first runs a full-body IK solve.</p>
+<p>The full-body solver uses damped least squares for simultaneous joint goals.</p>
+<p>The solver uses damping to limit large changes near difficult poses.</p>
+<p>Later passes adjust the body pose, foot contact, and relevant angles.</p>
+<p>This target solve uses a different entry point from the V2 solve.</p>
+<p>A V2 contact test gives evidence for the V2 output.</p>
+<p>Each target needs a separate contact and pose check.</p>
+<h3>Maya and Blaze</h3>
+<ol>
+<li>The Maya connector captures the unique Blaze nodes and their writable channels.</li>
+<li>It records parent matrices, rotate order, joint orientation, and scene units.</li>
+<li>The worker checks the binding fingerprint before it creates a plan.</li>
+<li>It gives equivalent JSON numbers the same Blaze fingerprint.</li>
+<li>The worker converts target joint transforms into FK control tracks.</li>
+<li>It also creates IK endpoint, toe control, elbow pole, and knee pole tracks.</li>
+<li>For switch mode, it creates a stepped blend track.</li>
+<li>The default IK interval spans the middle third of the sample count.</li>
+<li>The host checks the current session and scene before it writes.</li>
+<li>The Maya adapter converts world goals with the current parent and offset matrices.</li>
+<li>It writes an override animation layer named <code>MotionBridge</code>.</li>
+<li>It places the first source sample at Maya frame 1.</li>
+<li>It converts the remaining times to the current Maya time unit.</li>
+</ol>
+<p>The Maya writer holds the viewport refresh during the write.</p>
+<p>The host must finish scene writes on its main thread.</p>
+<p>The writer reports progress for keys, controls, and readback.</p>
+<p>The service ignores duplicate apply requests during an active write.</p>
+<p>It also ignores frame and joint selection updates for that session during the write.</p>
+<p>The Maya undo group restores the earlier state after an error or cancellation.</p>
+<p>The writer checks the deformation joints after the bake.</p>
+<p>It compares both control modes at each switch sample.</p>
+<p>The workbench can remove its animation layer.</p>
+<p>The Maya menu saves an independent Maya ASCII scene copy.</p>
+<p>Plan completion gives a set of control tracks.</p>
+<p>A plan error for the binding fingerprint means that the binding data failed the identity check.</p>
+<p>Application completion gives a Maya layer and a readback receipt.</p>
+<p>Scene save gives a separate file on disk.</p>
+<h3>Other adapters</h3>
+<p>The Rigify adapter writes control bones through a Blender Action and NLA.</p>
+<p>It reads the result from the evaluated dependency graph.</p>
+<p>The Biped adapter uses <code>pymxs</code> and Biped transforms.</p>
+<p>Its current contract exposes FK.</p>
+<p>Rigify and Biped need more target calibration to meet the current readback limits.</p>
+<p class="src"><a href="product/target.py">Target plan generation</a><a href="product/maya_connector.py">Maya connector</a><a href="product/maya_bake.py">Maya layer and readback</a><a href="product/blender_connector.py">Rigify adapter</a><a href="product/max_connector.py">Biped adapter</a><a href="../work/mb-maya-apply-progress/verification.json">Write and rollback test</a></p>
+</section>
+
+<section id="cli">
+<h2>10 Command-line functions</h2>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Command group</th><th scope="col">Function</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>cst-info</code>, <code>profile</code></th><td>Extract skeleton slots and build a source profile.</td></tr>
+<tr><th scope="row"><code>build-standard</code></th><td>Build a MetaHuman reference bundle for the UMF library.</td></tr>
+<tr><th scope="row"><code>ingest</code>, <code>verify-solver</code></th><td>Store a standard motion package and replay its source controls.</td></tr>
+<tr><th scope="row"><code>retarget</code>, <code>retarget-mesh</code></th><td>Write a target skeleton animation or an animation take into a target mesh scene.</td></tr>
+<tr><th scope="row"><code>apply</code></th><td>Use a JSON job to write a new take, append, replace, or blend.</td></tr>
+<tr><th scope="row"><code>analyze</code></th><td>Calculate the UMF style report.</td></tr>
+<tr><th scope="row"><code>inspect</code>, <code>preview</code></th><td>Inspect FBX output or save a comparison image.</td></tr>
+<tr><th scope="row"><code>fbxpipe.cli batch</code></th><td>Run a list of library input and apply jobs.</td></tr>
+<tr><th scope="row"><code>product.batch</code></th><td>Run the workbench solve on source files or on a fixed test set.</td></tr>
+<tr><th scope="row">Service <code>evaluate</code> job</th><td>Run a mapping, evidence, or target evaluation through the job API.</td></tr>
+</tbody></table></div>
+<h3>Library edits and style</h3>
+<p>The library edit uses a source sample range, a body mask, and a target take.</p>
+<p>The default time policy keeps the source duration.</p>
+<p>The fit option changes the duration to match the target interval.</p>
+<p>The root policy can keep the target track, align a join, or transfer source motion.</p>
+<p>The writer saves a new FBX copy, a derived UMF file, and a quality report.</p>
+<p>The style analyzer computes torso lean and arm swing from valid motion samples.</p>
+<p>It measures arm swing in units of arm length.</p>
+<p>The edit supports lean, arm swing, and stride parameters.</p>
+<p>Stride editing requires a transferred motion-root track.</p>
+<p>The library computes these parameters from joint motion.</p>
+<p>The target rig provides the bone lengths for body proportions.</p>
+<p>The scope for future work includes an interactive body-shape editor and trained style transfer.</p>
+<h3>Batch and model checks</h3>
+<p>The batch runner uses input and solver fingerprints to check cached output.</p>
+<p>It reports benchmark, review, and failure cases separately.</p>
+<p>The mapping evaluator separates families across train, calibration, and blind sets.</p>
+<p>It measures precision, coverage, and critical slot errors.</p>
+<p>The evidence evaluator can train a contact model from labeled clips.</p>
+<p>It checks contact timing and orientation against independent labels.</p>
+<p>The target evaluator uses external contact windows to measure slide and pose quality.</p>
+<p>These evaluations give independent tests for the three parts of the pipeline.</p>
+<p class="src"><a href="fbxpipe/cli.py">CLI options</a><a href="fbxpipe/library.py">Library and style analysis</a><a href="fbxpipe/edit.py">Edit masks and parameters</a><a href="product/batch.py">Batch runner</a><a href="product/evaluation.py">Three evaluation methods</a></p>
+</section>
+
+<section id="tests">
+<h2>11 Tests and limits</h2>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Test</th><th scope="col">Observed result</th><th scope="col">Evidence</th></tr></thead>
+<tbody>
+<tr><th scope="row">Multi-root MetaHuman FBX</th><td>The worker selected the body branch and exported 36 samples in both unit variants.</td><td><a href="../work/mb-fbx-multi-root/verification.json">Branch test</a></td></tr>
+<tr><th scope="row">T-pose and reuse</th><td>The right ankle comparison error fell from 142 mm to 12 mm. A second clip reused the confirmed profile.</td><td><a href="../umf-data/motion-bridge-mapping-tpose-20261127/verification.json">T-pose test</a></td></tr>
+<tr><th scope="row">Backwards walk</th><td>In frames 245–260, left knee jerk RMS fell from 126.28 to 85.35 m/s³. Right knee jerk RMS fell from 165.22 to 117.52 m/s³. The solve kept the six-degree minimum knee bend.</td><td><a href="../umf-data/motion-bridge-backwards-walk-knee-settle-20261127/backwards_walk.verification.json">Knee test</a></td></tr>
+<tr><th scope="row">Walk in and sit</th><td>The solver locked 310 left and 305 right samples. Each foot slid below 0.003 mm/s RMS in the same comparison windows.</td><td><a href="../umf-data/motion-bridge-ankle-lock-20261127/ankle-lock-verification.json">Contact test</a></td></tr>
+<tr><th scope="row">Backflip</th><td>The solver kept all 42 elevated comparison frames outside the hard foot lock.</td><td><a href="../umf-data/motion-bridge-ankle-lock-20261127/regression.json">Flight test</a></td></tr>
+<tr><th scope="row">Blaze scene save</th><td>Maya read all 634 samples after reopen. It found 117 animation curves. Eight limb switches passed the same-frame check. The bake check measured a maximum position error of 0.0081 mm.</td><td><a href="../umf-data/motion-bridge-blaze-control-20261127/maya-writeback.json">Blaze save and readback</a></td></tr>
+<tr><th scope="row">Blaze write time</th><td>The isolated write took about 9.88 seconds with the update. The cancellation test restored the prior curves.</td><td><a href="../work/mb-maya-apply-progress/verification.json">Write timing</a></td></tr>
+<tr><th scope="row">Rigify sample</th><td>Four samples gave a maximum position error of 87.97 mm. The maximum direction error was 12.29 degrees.</td><td><a href="../work/mb-product-smoke/blender-short-report.json">Rigify report</a></td></tr>
+<tr><th scope="row">Biped sample</th><td>101 samples gave a maximum position error of 717.94 mm. The maximum rotation error was 179.37 degrees.</td><td><a href="../work/mb-product-smoke/max-fk-report.json">Biped report</a></td></tr>
+</tbody></table></div>
+<h3>Historical data and release conditions</h3>
+<p>The historical library queue contained 15,193 source files.</p>
+<p>The initial batch published 15,061 motion pairs.</p>
+<p>The recovery audit added 112 cases.</p>
+<p>The comparison audit measured 35 paired cases.</p>
+<p>Those numbers describe the earlier batch and its recorded solver versions.</p>
+<p>The product smoke test ran 37 dual-unit benchmark cases.</p>
+<p>The mapping model archive contains 53 distinct topologies.</p>
+<p>The family holdout returned 660 assignments for 676 expected slots.</p>
+<p>All 660 assignments agreed with the reference labels.</p>
+<p>This result gives 97.6 percent coverage for that holdout.</p>
+<p>The anonymous holdout reused an already calibrated topology.</p>
+<p>The blind mapping gate requires separate rig families and independent labels.</p>
+<p>The evidence gate needs independent support and terminal orientation labels.</p>
+<p>The target gate needs independent slide, pose, and host readback checks.</p>
+<p>The target readback limits are 1 mm for position and 1 degree for rotation or segment direction.</p>
+<p>Target quality remains sensitive to incomplete source chains and large proportion differences.</p>
+<p>Fingers, facial motion, and different body topologies need separate target support.</p>
+<p>Native foot roll and non-default control spaces need more Blaze validation.</p>
+<p>Full-library acceptance requires a new run with one frozen solver and model version.</p>
+<p class="src"><a href="../retarget_anims/retarget-quality-v2.html">Historical library audit</a><a href="../retarget_anims/joint-ranker-quality-v2-evaluation.json">Mapping holdout</a><a href="../work/mb-product-smoke/fixed-q3-frozen/batch.json">Product smoke results</a><a href="49-Motion%20Bridge产品版实施与校验记录.md">Release conditions</a></p>
+</section>
+
+<section id="operate">
+<h2>12 Operating steps</h2>
+<h3>Solve an animation in the workbench</h3>
+<ol class="procedure">
+<li>Open the source animation.</li>
+<li>Select the body branch if the workbench shows more than one plausible rig.</li>
+<li>Select the take.</li>
+<li>Check the mapped pelvis, elbows, knees, wrists, and ankles.</li>
+<li>Compare the calibrated hand and foot axes with the V2 reference.</li>
+<li>Confirm the mapping.</li>
+<li>Start the solve and readback task.</li>
+<li>Check the result in the pose window.</li>
+<li>Export the FBX in the units that the target application needs.</li>
+</ol>
+<h3>Write a Blaze control layer</h3>
+<ol class="procedure">
+<li>Open the original Blaze rig in Maya.</li>
+<li>Load <code>maya_connector.py</code> in the Maya Plug-in Manager.</li>
+<li>Open the workbench from the Motion Bridge menu.</li>
+<li>Select the Maya session in the workbench.</li>
+<li>Read the target binding.</li>
+<li>Select FK, IK, or FK–IK–FK.</li>
+<li>Generate the control plan.</li>
+<li>Apply the animation layer once.</li>
+<li>Wait for the Maya writeback result.</li>
+<li>Save a new Maya ASCII copy.</li>
+</ol>
+<p class="src"><a href="49-Motion%20Bridge产品版实施与校验记录.md">Operating and validation notes</a><a href="../umf-data/motion-bridge-blaze-control-20261127/ntsc_old_blind_walkin_sit_down.blaze.switch.ma">Blaze scene example</a></p>
+</section>
+
+<section id="terms">
+<h2>13 Terms and writing rules</h2>
+<dl>
+<dt>CST slot</dt><dd>A joint role such as pelvis, left elbow, or right ankle.</dd>
+<dt>DCC</dt><dd>DCC means digital content creation. Maya, Blender, and 3ds Max are DCC applications.</dd>
+<dt>FK</dt><dd>Forward kinematics calculates a joint pose from its parent and local transform.</dd>
+<dt>IK</dt><dd>Inverse kinematics calculates joint rotations for an endpoint goal.</dd>
+<dt>Pole vector</dt><dd>A direction that controls the bend side of an IK limb.</dd>
+<dt>Take</dt><dd>A named animation sequence with its own time range.</dd>
+<dt>NPZ</dt><dd>A NumPy archive that stores named data arrays.</dd>
+<dt>UMF</dt><dd>The project motion format for reference poses, rotations, and motion records.</dd>
+<dt>Readback</dt><dd>A test that reads the output again to check the write.</dd>
+<dt>RMS</dt><dd>Root mean square gives the typical magnitude of a set of values.</dd>
+</dl>
+<p>This report applies sentence rules from ASD-STE100 Issue 9.</p>
+<p>It uses the active voice.</p>
+<p>Each sentence gives one fact or instruction.</p>
+<p>Each instruction uses 20 words or fewer.</p>
+<p>Each description uses 25 words or fewer.</p>
+<p>Product names, technical terms, file names, and code identifiers keep their project spelling.</p>
+<p class="src"><a href="https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf">ASD-STE100 Issue 9</a><a href="https://asd-ste100.org/STE_faq.html">ASD-STE100 maintenance group FAQ</a></p>
+</section>
+</main>
+</div>
+<footer>Motion Bridge technical analysis · Local source and test audit</footer>
+</div>
+</body>
+</html>

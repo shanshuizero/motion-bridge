@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Motion Bridge 0.1.0 功能索引、工作台与命令行实现原理、DCC 验收范围及运行部署环境。">
+<link rel="icon" href="data:,">
+<title>Motion Bridge 功能与运行环境说明</title>
+<style>
+:root{color-scheme:light;--ink:#1a2938;--quiet:#455a6c;--line:#d5e0e7;--paper:#fff;--wash:#f0f5f8;--accent:#065866}
+*{box-sizing:border-box}body{margin:0;background:var(--wash);color:var(--ink);font:16px/1.66 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}a{color:var(--accent);text-underline-offset:3px}a:focus-visible{outline:2px solid #21768a;outline-offset:4px}header{background:#153044;color:#fff;padding:3rem max(1rem,calc((100vw - 1300px)/2)) 2.65rem}header p{max-width:64rem;color:#daebf1}header small{color:#a9d2dc}h1{font-size:clamp(2.1rem,4.5vw,3.25rem);line-height:1.2;margin:.42rem 0 .85rem}h2{font-size:1.65rem;line-height:1.3;margin:0 0 1rem}h3{font-size:1.22rem;margin:1.4rem 0 .5rem}p{margin:.65rem 0 1rem}li+li{margin-top:.42rem}main{min-width:0}
+.layout{max-width:1410px;display:grid;grid-template-columns:217px minmax(0,1fr);gap:1.25rem;padding:1.4rem clamp(.85rem,3vw,2.4rem) 3rem;margin:auto}nav{position:sticky;top:1rem;align-self:start;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:.9rem;max-height:calc(100vh - 2rem);overflow:auto}nav h2{font-size:1rem;margin:0 0 .5rem}nav ul{list-style:none;padding:0;margin:0}nav li{margin:0}nav a{display:block;padding:.26rem .12rem}
+section{background:var(--paper);border:1px solid var(--line);border-radius:10px;margin:0 0 1.15rem;padding:clamp(1rem,3vw,1.9rem);scroll-margin-top:1rem}.intro{font-size:1.08rem}.table{overflow:auto;margin:.75rem 0 1.1rem}table{width:100%;border-collapse:collapse;font-size:.94rem;line-height:1.53}th,td{padding:.55rem .72rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}thead th{background:#e9f1f6}tbody tr:nth-child(even){background:#f8fafc}tbody th{font-weight:620}tbody th:first-child{min-width:8.6rem}.sources,.note{color:var(--quiet);font-size:.92rem}.sources{margin-bottom:0}code,pre{font: .90em/1.55 Consolas,"Cascadia Mono",monospace}code{background:#eaf2f6;overflow-wrap:anywhere;padding:.1rem .24rem;border-radius:3px}pre{background:#eaf2f6;white-space:pre-wrap;overflow:auto;padding:.8rem .96rem;border-radius:6px}pre code{background:none;padding:0}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.6rem;list-style:none;padding:0}.flow li{margin:0;background:#eff6f8;border:1px solid var(--line);border-radius:7px;padding:.65rem}.flow strong{display:block;color:var(--accent)}.status{white-space:nowrap;color:#17654d;font-weight:620}.trial{color:#875119}.callout{border-left:4px solid #228295;background:#eaf5f7;padding:.65rem .9rem;margin:1rem 0}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}nav{position:static;max-height:none}nav ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));column-gap:.55rem}}
+@media print{body,header{background:#fff;color:#111;font-size:10pt}header{padding:.2rem 0 .8rem}header p,header small{color:var(--ink)}nav{display:none}.layout{display:block;padding:0}section{border:0;margin:0;padding:.5rem 0 1.1rem}h2,h3{break-after:avoid}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+  <small>产品与部署说明 · 2026-11-27 · 本机工作台 0.1.0 x64</small>
+  <h1>Motion Bridge 功能与运行环境</h1>
+  <p class="intro">覆盖 Windows 工作台、V2 重定向、DCC 控制器写回、批处理与质量评估，以及随项目保留的 MetaHuman、UMF 和研究工具。每项功能列出实际入口、工作原理和当前验证范围。</p>
+</header>
+<div class="layout">
+<nav aria-label="文档目录"><h2>目录</h2><ul>
+<li><a href="#overview">产品与系统架构</a></li>
+<li><a href="#workbench">工作台功能</a></li>
+<li><a href="#solver">Mapping 与求解原理</a></li>
+<li><a href="#data">产物、批处理与评估</a></li>
+<li><a href="#dcc">DCC 平台与连接器</a></li>
+<li><a href="#cli">命令行与研究工具</a></li>
+<li><a href="#runtime">平台及运行环境</a></li>
+<li><a href="#run">使用、验证与边界</a></li>
+</ul></nav>
+<main>
+<section id="overview">
+<h2>产品与系统架构</h2>
+<p>Motion Bridge 面向双足类人骨架，使用统一语义读懂源动作，并在目标骨架自身的骨长、挂接和参考轴上重建动作。桌面默认载体是 <strong>1.70 m 的 authored V2 统一骨架</strong>，提供米制和 Maya 厘米制 FBX。同一 V2 动作修订也可交给 DCC 连接器生成绑定控制器轨道。独立 <code>fbxpipe</code> 命令行另有 MetaHuman 标准和带蒙皮 FBX 管线。</p>
+<ol class="flow" aria-label="Motion Bridge 任务流">
+<li><strong>源动画</strong>FBX、GLB/glTF 或 BVH，选择骨架和 take。</li>
+<li><strong>确认 Mapping</strong>把源节点对应到 CST 语义，保存档案和参考旋转。</li>
+<li><strong>解算 V2</strong>提取动作证据，重建目标姿势，校正支撑与位移。</li>
+<li><strong>编辑与导出</strong>单帧或帧段修正，导出 FBX 或生成目标控制器计划。</li>
+<li><strong>回读</strong>核对 FBX 或 DCC 的实际结果，保留版本和报告。</li>
+</ol>
+<div class="table"><table><thead><tr><th scope="col">层</th><th scope="col">职责与实现</th></tr></thead><tbody>
+<tr><th scope="row">Tauri 2 / Rust</th><td>Windows WebView2 桌面窗口、文件选择和导出、独立 Mapping／姿势窗口、单实例唤起、Python 后台启动和退出。引擎优先用本机安装目录的 <code>engine</code>，可指定替代路径。</td></tr>
+<tr><th scope="row">React / TypeScript / Three.js</th><td>骨架树、视口、通道栏、编辑范围、时间轴、版本和宿主会话。缓存姿势点和旋转，拖帧及播放直接读缓存。提交编辑后调用后台生成新修订。</td></tr>
+<tr><th scope="row">Python / NumPy / FBX SDK</th><td>格式解码、映射、运动分析、Retarget、模型推理、FBX 写入与回读。任务在独立子进程执行，按任务目录保存进度和错误。完整产物校验后发布。</td></tr>
+<tr><th scope="row">本地通信</th><td>后台监听 <code>127.0.0.1</code>，以本地发现文件分发端口与会话令牌。HTTP/JSON 负责命令、状态和长轮询事件，大数组用 NPZ 或浏览器可直接读取的 F32/F64 缓冲区。DCC 的场景操作由宿主主线程执行。</td></tr>
+</tbody></table></div>
+<p class="sources"><a href="desktop/src-tauri/src/main.rs">桌面壳</a> · <a href="desktop/src/main.tsx">工作台</a> · <a href="product/service.py">本地任务服务</a> · <a href="product/connection.py">DCC 连接</a></p>
+</section>
+
+<section id="workbench">
+<h2>Windows 工作台功能</h2>
+<div class="table"><table><thead><tr><th scope="col">功能</th><th scope="col">入口与操作</th><th scope="col">运行原理及结果</th></tr></thead><tbody>
+<tr><th scope="row">打开与识别</th><td>输入路径、文件对话框或加载样例。多根资产需选骨架根，再选 take。</td><td>FBX 用 SDK 按真实 ticks 采样动画栈和实际世界变换。GLB/glTF 解析节点、skin、accessor 和插值，支持 <code>STEP</code>、<code>LINEAR</code>、<code>CUBICSPLINE</code>。BVH 按通道顺序和帧间隔读取，单位与上轴由用户设定。重复骨名、同名 take 或无有效动画会给出诊断。</td></tr>
+<tr><th scope="row">自动与手动映射</th><td>骨架树搜索、选择语义槽位、候选链、左右镜像填充、确认档案。</td><td>局部模型排序后检查全链。骨架指纹匹配的已确认档案能复用。手动调整源关节参考旋转时，子链即时更新，确认后用 <code>reference_rotations</code> 进入后续求解。原源动作采样独立保存。</td></tr>
+<tr><th scope="row">共享三维视图</th><td>左键点选，<kbd>Alt</kbd> 加左／中／右键分别环绕、平移、推拉。<kbd>F</kbd> 聚焦、<kbd>A</kbd> 查看全部，支持透视、前向、侧向、顶向和叠加对照。</td><td>Mapping 页点选源参考骨架，动作页点选 V2。用预览骨架与目标标准的叠加查看姿态和关节轴。Mapping 对齐显示只做视口归一，实际源骨长和档案单位独立保存。</td></tr>
+<tr><th scope="row">旋转手柄与通道栏</th><td><kbd>Q</kbd> 选择，<kbd>E</kbd> 三轴和自由旋转，支持本地／父级／世界手柄空间。动作页 <kbd>W</kbd> 切换 IK。</td><td>手柄实时更新骨点和子链，最终旋转转成局部四元数。通道栏显示父级局部平移和相对参考姿势的 XYZ 角度。旋转数值可回车提交到预览，普通骨骼平移为只读。IK 区可键入末端和极向量偏移。</td></tr>
+<tr><th scope="row">重定向与动画预览</th><td>在 Mapping 确认后点击「求解并校验」。动作页可播放、拖动到采样帧、看时间和关节世界 XYZ 曲线。</td><td>共用源、V2、目标视图数据。后台按原时钟求解、双单位写回和 SDK 回读。长动作帧数会影响浏览器缓存和内存使用。</td></tr>
+<tr><th scope="row">局部姿势修正</th><td>在当前帧或零基半开区间 <code>[start,end)</code> 提交 FK 旋转，或修正一条 IK 链的末端与极向量。范围可指定两端过渡，并支持上一／下一修订。</td><td>FK 用四元数与过渡权重，IK 在目标固定骨长下求解。结果另存，校验区间外世界姿态、掩码外局部旋转和局部偏移。手工修正是指定关节编辑，编辑报告检查挂接和写回。</td></tr>
+<tr><th scope="row">FBX 与任务文件</th><td>米制 FBX、厘米制 FBX、打开产物目录。任务可查看进度、取消、重试。</td><td>写回明确的 take／动画层，保留目标参考层级、旋转顺序和轴。源、目标姿势、编辑父版本、轨迹与质量报告可追溯。</td></tr>
+<tr><th scope="row">DCC 联动</th><td>选择宿主会话、读取绑定、生成计划、应用动画层、回读和撤销。各宿主复用同一工作台。</td><td>当前会话、场景、角色和绑定指纹参与校验。宿主通过主要关节及时间轴联动，写回计划和实际读数独立保存。</td></tr>
+</tbody></table></div>
+<p class="sources"><a href="desktop/src/Viewport.tsx">视口实现</a> · <a href="desktop/src/rigView.ts">关节参考变换</a> · <a href="product/workflow.py">工作台任务实现</a></p>
+</section>
+
+<section id="solver">
+<h2>Mapping 与重定向的运行原理</h2>
+<ol>
+<li><strong>建立原生骨架和参考。</strong>内部采用米制右手系、Y 向上、+Z 前、+X 角色左侧以及 <code>xyzw</code> 四元数。源默认姿态和目标参考各自用于校准父空间、局部轴和段长。V2 工作台通过逐帧观测重建动作，源参考旋转可由用户修订。</li>
+<li><strong>确认语义和骨架链。</strong>优先复用已确认或符合签名和比例的档案，使用 VRM 显式语义、名称规则和本地 NumPy 岭回归排序器提议候选。模型用 17 个标量和 192 个名称特征打分，再检查祖先链、左右、比例和唯一性。区分根与骨盆、允许部分骨盆同级腿链接入。缺失主要节点时，未匹配局部姿态保留在目标参考值，仍继承父骨运动。</li>
+<li><strong>提取运动证据。</strong>原生 FK、四肢三点、肘膝弯曲、极向量、足与掌方向、骨盆路径和接触进入 NPZ。记录世界、锚点相对、随动骨盆／胸部坐标。速度、加速度和跃度使用真实秒数计算。源骨架分别用 FK、肢体 IK、全身 IK 回放，与原采样对照位置和旋转。</li>
+<li><strong>重建目标姿势。</strong>先从源参考相对旋转、骨段方向和末端坐标系建立 FK 基线，再按 V2 的骨长做四肢二骨 IK。弱弯曲证据时把极向量从可信参考或前帧运送到当前端点弦。导数驱动的去抖保留接触边界、速度峰和姿态节拍，再做一次 IK。</li>
+<li><strong>接触与体型校准。</strong>根据源足部证据识别支撑，使用地面锚点和目标腿长求共享骨盆补偿。参考膝预屈限制最大髋踝距离。最后使用足跟、前掌代理网格的实际低点校正承重脚，保留腾空相位。尺度适配优先采用目标／源腿长比例，手臂和腿以各自目标段长求解。</li>
+<li><strong>保留角色行程并回读。</strong><code>motion_root</code> 固定在原点，平移和旋转均无动画关键帧。<code>pelvis</code> 承接已求解的 XYZ，保持全身世界轨迹。求解报告记录足底、膝角和挂接。写出双单位 FBX 后按原始 ticks 回读关节位置、方向和旋转。倒走专项验收还回读了 FBX 足底网格顶点。</li>
+<li><strong>适配 DCC 绑定。</strong>从当前 V2 修订重新抽取证据，使目标骨架可用自己的参考轴、骨长、约束和控制器。可观测组合角、挂接与接触参与全身阻尼最小二乘，然后生成对应控制器轨道。</li>
+</ol>
+<p>当前 V2 资产定义 26 条关节链，分析产生 14 个关节组和 15 项全身组合角。四条手臂、腿部基础链直接进入 V2 闭式 IK。组合角在 V2 主要用于报告，在第二段目标全身求解中只使用有可靠证据和适用目标节点的角度。掌足证据缺失时会记录推定来源。</p>
+<p class="callout">当前配方是 <code>v2-matched-fk-contact-rhythm@4</code>，位移策略为 <code>fixed_root_pelvis_xyz@1</code>。安装版同时加载本地 Mapping 模型和朝向连续性参数。Retarget 为几何约束求解，模型负责候选评分和连续性参数。</p>
+<p class="sources"><a href="50-Motion%20Bridge本机求解器与关节链分析.html">关节链、夹角和曲线详解</a> · <a href="rig_v2/mapping.py">局部候选模型</a> · <a href="rig_v2/fk_intent.py">V2 求解</a> · <a href="rig_v2/transfer.py">锁根、归档与输出</a> · <a href="product/target.py">目标求解入口</a></p>
+</section>
+
+<section id="data">
+<h2>动作包、批处理与质量评估</h2>
+<div class="table"><table><thead><tr><th scope="col">数据</th><th scope="col">保存内容</th></tr></thead><tbody>
+<tr><th scope="row">任务与档案</th><td><code>request.json</code>、状态和任务日志。<code>profile.json</code> 保存源语义、骨架指纹和参考旋转。<code>source-rig.json</code> 保存参考轴、父链与长度。</td></tr>
+<tr><th scope="row">V2 take 动作包</th><td><code>take.umf/manifest.json</code> 关联源指纹、时间轴和模型。<code>native.npz</code> 与 <code>solver.npz</code> 保存源原生与观测，<code>chains.npz</code> 和 <code>motion.npz</code> 保存关节链曲线及派生特征，<code>fk-ik-stages.npz</code>、<code>leg-intent.npz</code> 分析求解阶段、支撑与足底。</td></tr>
+<tr><th scope="row">输出和质量</th><td><code>v2.npz</code> 保存目标旋转、固定根和骨盆平移。任务外层有 <code>pose.npz</code>、<code>preview.json</code>、<code>quality.json</code>、原时钟与双单位 FBX。编辑任务另有 <code>patch.json</code>，控制器写入另有 <code>bake-plan.json</code> 与 NPZ。</td></tr>
+<tr><th scope="row">标准 MetaHuman UMF</th><td><code>fbxpipe ingest</code> 的 UMF 使用 <code>manifest.json + data.npz</code>，附 <code>style.json</code> 及原生和回放观测。当前代码在有真实时间戳时写 UMF 1.3.0，无时间戳的兼容入口可写 1.1.0。V2 工作台目录也用 <code>.umf</code> 命名，但使用自身的 MotionPackage 契约。</td></tr>
+</tbody></table></div>
+<p><strong>批处理。</strong><code>product.batch</code> 可按目录、文件列表和冻结 Q3 清单处理 V2。逐 take 输出两种单位，按已确认、基线试跑、待确认、无动画或失败分类，<code>batch.json</code> 汇总。相同输入、参考和位移版本可以复用。<code>fbxpipe.cli batch</code> 执行另一套 MetaHuman <code>ingest/apply</code> JSON 任务。</p>
+<p><strong>三项独立评估。</strong><code>product.service</code> 的 <code>evaluate</code> 任务按 <code>mapping</code>、<code>evidence</code>、<code>target</code> 固定上游输入。Mapping 评估按骨架家族切分训练、校准和盲测。证据评估比较接触相位、触地时间和掌足／极向量方向，并能生成候选接触模型。目标评估按相位计算接触滑移及写回误差。这些训练和评估产物有独立的准出判断。</p>
+<p>本机已装载涵盖 53 个拓扑的历史 Mapping 模型。历史留出记录的 676 个参考槽位中，输出了 660 个且与当时的参考一致。陌生匿名拓扑、独立人工接触相位、多体型和全库新版质量另行验收。旧数据集统计用于版本对照。</p>
+<p class="sources"><a href="product/batch.py">V2 批处理</a> · <a href="product/evaluation.py">三项评估</a> · <a href="umf/io.py">UMF 读写</a> · <a href="../retarget_anims/retarget-quality-v2.html">历史质量评估</a></p>
+</section>
+
+<section id="dcc">
+<h2>DCC 平台和连接器</h2>
+<p>求解在独立 Python 进程完成。连接器读取目标参考与控制能力，通过本地发现文件配对工作台。正式应用会检查绑定、会话和场景，并在宿主原生动画层写入。生成计划和宿主回读是两个验收环节。</p>
+<div class="table"><table><thead><tr><th scope="col">平台</th><th scope="col">接入与能力</th><th scope="col">实测状态</th></tr></thead><tbody>
+<tr><th scope="row">Maya 2025.3.2 / Blaze</th><td>在 Plug-in Manager 加载 <code>product/maya_connector.py</code>，通过 Maya Python、Python API 2.0 与现有 Blaze 控制器写入独立动画层。生成 FK、IK 腕踝、肘膝极向量与切换轨道，支持回读、静音、撤销、另存 MA。</td><td><span class="status">本机已验证</span>。<code>run_stop</code> 101 帧完成纯 FK、纯 IK、双向切换。切换模式历史回读最大约 0.02034 mm / 0.00261°。原生足滚和非默认控制空间需更多夹具验证。</td></tr>
+<tr><th scope="row">Blender 5.1.2 / Rigify</th><td><code>product/blender_connector.py</code> 使用 <code>bpy</code>、<code>mathutils</code> 和宿主 NumPy，支持参考采集、Rigify FK／IK／切换计划、Action Slot、NLA 和依赖图回读。</td><td><span class="status trial">试验接入</span>。已生成原生 Action Slot/NLA Strip。当前四帧夹具最大约 87.97 mm / 12.29°，需继续校准髋链、颈和实际变形骨。</td></tr>
+<tr><th scope="row">3ds Max 2024.2.11 / Biped</th><td><code>product/max_connector.py</code> 通过 <code>pymxs</code> 调用 Biped API，采集真实绑定、处理 Z-up 与系统单位、写入 Biped 原生层。当前档案合同公开 FK 模式。</td><td><span class="status trial">试验接入</span>。绑定采集和层创建／删除通过。历史 FK 定位试验最大约 717.94 mm / 179.37°，腿支撑键、极向量和切换仍需专门验证。</td></tr>
+</tbody></table></div>
+<p>Maya 使用宿主自带的 Python／NumPy，Blender 与 Max 也需要与各自宿主 Python 兼容的 NumPy。Max 可用 <code>MOTION_BRIDGE_MAX_PYTHON_LIBS</code> 显式指定库路径。连接器本身通过宿主 API 操作场景，FBX SDK 由独立引擎加载。自定义角色需要对应可验证的绑定和控制器档案。</p>
+<p class="sources"><a href="product/maya_connector.py">Maya 连接器</a> · <a href="product/blender_connector.py">Blender 连接器</a> · <a href="product/max_connector.py">Max 连接器</a> · <a href="../work/mb-product-smoke/maya-final-verified.json">Blaze 回读</a> · <a href="../work/mb-product-smoke/blender-short-report.json">Rigify 回读</a> · <a href="../work/mb-product-smoke/max-fk-report.json">Biped 回读</a></p>
+</section>
+
+<section id="cli">
+<h2>命令行与研究工具</h2>
+<div class="table"><table><thead><tr><th scope="col">入口</th><th scope="col">功能与实现</th></tr></thead><tbody>
+<tr><th scope="row"><code>python -m product.service serve</code></th><td>独立服务和任务入口。开放 <code>inspect</code>、<code>profile</code>、<code>solve</code>、<code>edit</code>、<code>target</code>、<code>evaluate</code>。可以设置临时工程目录和发现文件。</td></tr>
+<tr><th scope="row"><code>python -m product.batch</code></th><td>批量源动画到 V2 的同链路任务。可复用 Profile、冻结 Q3 映射、选样例和配置并行数。</td></tr>
+<tr><th scope="row"><code>python -m rig_v2.cli</code></th><td><code>build</code> 生成 V2 规格、参考、代理几何等资产。<code>solve</code> 执行 V2 规则／控制夹具求解。</td></tr>
+<tr><th scope="row"><code>python -m rig_v2.pipeline</code></th><td><code>train</code>、<code>batch</code>、<code>transfer</code>、<code>prepare-blaze</code>、<code>prepare-batch</code>。用于模型训练和离线 V2 动作库、Blaze 所需计算轨道。当前产品版控制器入口仍为 <code>product.target</code>。</td></tr>
+<tr><th scope="row"><code>python -m fbxpipe.cli</code></th><td><code>cst-info</code>、<code>profile</code>、<code>build-standard</code>、<code>retarget</code>、<code>retarget-mesh</code>、<code>inspect</code>、<code>preview</code>。MetaHuman 默认男 170 参考，骨骼和带蒙皮输出可走不同入口，带蒙皮写回校验目标绑定、已有 take 和相应变形。</td></tr>
+<tr><th scope="row"><code>fbxpipe.cli ingest / analyze / verify-solver</code></th><td>摄取 FBX、GLB/glTF 与 BVH，每 take 出 UMF；分析根速度、角速度、足底接触、摆臂、前倾等；用 FK、肢体 IK、全身 IK 复算源数据。</td></tr>
+<tr><th scope="row"><code>fbxpipe.cli apply / batch</code></th><td>用 JSON 作业处理 <code>new_take</code>、<code>append</code>、<code>replace</code>、<code>blend</code>。提供全身、单侧手臂、上下身预设以及自定义 CST 掩码，支持时长、过渡和根运动策略。可按权重应用摆臂、躯干前倾和步幅参数，经 SDK 回读后发布目标 FBX、派生 UMF 和质量报告。</td></tr>
+<tr><th scope="row"><code>python -m umf</code></th><td>CST 模板查看、Profile 构建／归一化及查看、BVH/源目录到 UMF、校验与摘要、UMF 导出 BVH、合成演示。</td></tr>
+<tr><th scope="row">曲线、审计和预览脚本</th><td><code>rig_v2.angle_audit</code>、<code>chain_planes</code>、<code>pose_curves</code> 做链平面、组合角、导数和区间分析。<code>rig_v2.review_video</code> 通过 SDK 复读骨骼和代理几何，ModernGL 绘制对照并由 FFmpeg 编码。属于离线工具。</td></tr>
+<tr><th scope="row">体型工作台样例</th><td><code>examples/shape-workbench/index.html</code> 演示体型、肢体比例、掌足方向与代理几何，可导出体型 JSON。它是单独的浏览器样例。</td></tr>
+</tbody></table></div>
+<p>工作台直接提供 Mapping、姿势修正和双单位 FBX。片段拼接、基于掩码的替换和参数风格目前由 MetaHuman CLI 执行。学习式风格迁移、全身物理及碰撞仿真、独立手指和面部动画、任意 DCC 绑定自动驱动仍未在当前桌面版形成已验收工作流。</p>
+<p class="sources"><a href="fbxpipe/cli.py">FBX SDK CLI</a> · <a href="rig_v2/pipeline.py">V2 工具链</a> · <a href="umf/cli.py">UMF CLI</a> · <a href="examples/shape-workbench/index.html">体型工作台样例</a> · <a href="29-Motion%20Bridge开发步骤与校验指南.md">实施与验收指南</a></p>
+</section>
+
+<section id="runtime">
+<h2>运行平台及环境需求</h2>
+<div class="table"><table><thead><tr><th scope="col">使用场景</th><th scope="col">所需环境</th><th scope="col">本机核对</th></tr></thead><tbody>
+<tr><th scope="row">安装版桌面</th><td>Windows 11 x64、Microsoft Edge WebView2 Runtime、可运行 WebGL 的图形环境、可写的项目与本地应用数据目录。安装包为当前用户 NSIS；WebView2 缺失时配置为下载引导程序。</td><td>Windows 11 专业版 x64，系统版本 <code>10.0.26100</code>。最新本地安装包约 121.7 MiB，引擎目录约 109.8 MiB。另留项目、缓存和 FBX 输出空间。</td></tr>
+<tr><th scope="row">随包引擎</th><td>项目把 Python、SDK、科学库、V2 米制/厘米制参考和两个 NPZ 模型放在 <code>engine/</code>。便携运行时将该目录与 EXE 一同移动。</td><td>Python <strong>3.10.20 x64</strong>、Autodesk FBX Python SDK <strong>2020.3.9</strong>、NumPy <strong>1.26.4</strong>、pygltflib <strong>1.16.5</strong>。安装版可直接使用随包解释器。</td></tr>
+<tr><th scope="row">工作台运行负载</th><td>求解用 CPU。Three.js 视图需要 WebGL。开发或独立运行不需要 Maya、Max、Blender。正常运行使用本地引擎、模型和回环连接。</td><td>项目暂无固定最低内存或显卡型号。长 take 缓存整个姿势序列，内存随帧数、关节数和视图数增长。</td></tr>
+<tr><th scope="row">源码开发与构建</th><td>Node.js/npm，依赖按 <code>package-lock.json</code>，Rust 依赖按 <code>Cargo.lock</code>。Tauri 构建需 Rust MSVC x64、MSVC / Windows SDK 和 NSIS。浏览器开发运行还需启动 Python 服务。</td><td>Node 24.14.1 / npm 11.11.0，Vite 7 的 Node 要求为 <code>^20.19.0 || &gt;=22.12.0</code>。本机 Rust 1.100.0，目标 <code>x86_64-pc-windows-msvc</code>；React 19.2.0、Three.js 0.185.0，TypeScript 与 Tauri 版本以锁文件为准。</td></tr>
+<tr><th scope="row">离线报告与视频</th><td>普通 HTML 文档可由常用浏览器离线打开。专用 PNG 预览依赖 Pillow。离线骨架视频另需 Pillow、ModernGL、imageio-ffmpeg 及可用的 OpenGL 上下文。</td><td>这些依赖属于相应可视化工具，版本与引擎的基础求解环境可分开配置。</td></tr>
+<tr><th scope="row">其他平台</th><td>原生产品的发布配置与连接器验证覆盖 Windows x64。macOS、Linux、Windows ARM64 需要分别核对 FBX SDK 绑定、桌面壳、宿主插件和实际写回。</td><td>当前无相应平台的已验证安装包。</td></tr>
+</tbody></table></div>
+<h3>默认目录与设置项</h3>
+<div class="table"><table><thead><tr><th scope="col">设置</th><th scope="col">用途</th></tr></thead><tbody>
+<tr><th scope="row"><code>%LOCALAPPDATA%\Motion Bridge</code></th><td>本机默认应用数据。<code>projects</code> 存任务和已确认档案，<code>connection.json</code> 用于运行期发现，<code>engine.log</code> 记录引擎启动情况。</td></tr>
+<tr><th scope="row"><code>MOTION_BRIDGE_PYTHON</code> / <code>python-path.txt</code></th><td>覆盖随包解释器。外部解释器应匹配 x64、Python 和 FBX SDK 绑定，并能导入 NumPy 及所需的格式库。</td></tr>
+<tr><th scope="row"><code>MOTION_BRIDGE_ENGINE</code> / <code>MOTION_BRIDGE_APPDATA</code></th><td>分别覆盖引擎目录或工程／发现目录。DCC 连接器如需连接同一个自定义工程根，需要读取相同的发现目录。</td></tr>
+<tr><th scope="row"><code>MOTION_BRIDGE_DESKTOP</code> / <code>desktop-path.txt</code></th><td>连接器用于寻找桌面程序。便携安装或其他目录可填程序的绝对路径。</td></tr>
+<tr><th scope="row"><code>MOTION_BRIDGE_DISCOVERY</code> / <code>MOTION_BRIDGE_PORTABLE_PYTHON</code></th><td>前者给 Vite 开发服务指定发现文件。后者用于把指定独立 Python 运行时编入桌面安装资源。</td></tr>
+</tbody></table></div>
+<p class="sources"><a href="desktop/package.json">前端依赖</a> · <a href="desktop/rust-toolchain.toml">Rust 工具链</a> · <a href="desktop/src-tauri/tauri.conf.json">桌面安装配置</a> · <a href="desktop/stage-resources.ps1">运行资源校验与打包</a></p>
+</section>
+
+<section id="run">
+<h2>开始使用与核对结果</h2>
+<ol>
+<li>打开已安装的 <code>motion-bridge.exe</code>，或使用当前 x64 安装包。等待工作台显示「本地服务已连接」。连接异常可查 <code>engine.log</code>。</li>
+<li>加载源文件、选定骨架与 take，检查骨盆、左右四肢、头颈与锁骨。用 Mapping 视图和通道栏调整源参考，确认档案后启动求解。</li>
+<li>在动作页拖帧看关节曲线和重定位。选择 V2 关节旋转，按当前帧或指定区间提交，再从最新修订导出米制／厘米制 FBX。</li>
+<li>需要写到绑定角色时，从 DCC 打开工作台，读取当前目标，生成控制器计划。应用到独立层后，用回读或静音对比变形骨、姿态和模式切换。</li>
+</ol>
+<h3>开发或命令行入口</h3>
+<p>用已能导入 FBX SDK 的 Python 在项目根目录启动服务。在另一个终端进入 <code>desktop</code> 后运行前端。浏览器地址为 <code>http://127.0.0.1:5173</code>。</p>
+<pre><code># 项目根目录
+python -s -E -m product.service serve
+
+# desktop 目录，另一个终端
+npm.cmd ci
+npm.cmd run dev</code></pre>
+<p>各管线的参数以命令帮助为准。<code>fbxpipe</code> 的标准参考构建和某些历史入口需要工作区中的 MetaHuman 资产或显式的标准包／目标文件。安装版默认提供 V2 参考和当前模型。</p>
+<pre><code>python -m product.batch --help
+python -m rig_v2.pipeline --help
+python -m fbxpipe.cli --help
+python -m umf --help</code></pre>
+<h3>当前验证证据</h3>
+<ul>
+<li>本机安装的核心 Python 文件与当前源码指纹一致。最新本机工作台引擎完成 <code>backwards_walk</code> 的 24 fps、430 帧求解和双单位 FBX 回读。</li>
+<li>两页视口的 Alt 手势、直接选点、旋转环与数值输入通过交互测试。动作页第 3 帧右腕 XYZ <strong>17° / −11° / 6°</strong>，撤销、重做和两种单位的 SDK 回读通过。</li>
+<li>同一倒走样例的骨盆水平净位移约 <strong>6.92 m</strong>，根仍固定。参考膝屈曲约 6°，430 帧有支撑脚接地，含 37 帧双脚支撑。地面和抖动数字以当前样例和相应测量口径为准。</li>
+<li>阶段性发布状态见产品验收记录。最新工作台功能验证和历史 Maya、Rigify、Biped 夹具结果分别追溯。新的产品全库回归、陌生骨架盲测和各 DCC 的完整发布矩阵仍需补齐。</li>
+</ul>
+<p class="sources"><a href="../work/motion-bridge-toolchain/build/debug/bundle/nsis/Motion%20Bridge_0.1.0_x64-setup.exe">当前 x64 安装包</a> · <a href="../work/mb-maya-controls/native-data/projects/e5e13e3e63834525915491a379b9462e/result/quality.json">已装工作台求解回读</a> · <a href="../work/mb-maya-controls/browser-projects/076bd5d66d55469aa801d7d791a4df48/result/quality.json">通道编辑校验</a> · <a href="49-Motion%20Bridge产品版实施与校验记录.md">产品验证状态</a> · <a href="../umf-data/motion-bridge-backwards-walk-knee-20261125/根骨固定与骨盆位移校验.md">位移与足底实测</a></p>
+</section>
+</main>
+</div>
+</body>
+</html>

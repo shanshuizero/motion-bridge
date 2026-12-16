@@ -1,0 +1,70 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Motion Bridge · 源动画与统一骨架对比</title>
+<style>
+:root{color-scheme:light;--ink:#142b37;--muted:#4f6874;--line:#c6d4d8;--bg:#f4f7f7}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}main{max-width:1560px;margin:auto;padding:22px}h1{margin:0;font-size:26px}h2{margin:0;font-size:19px}p{margin:7px 0}.muted,small{color:var(--muted)}header{margin-bottom:18px}.layout{display:grid;grid-template-columns:minmax(248px,27%) minmax(0,1fr);gap:16px}.box{background:white;border:1px solid var(--line);border-radius:10px;padding:13px}button,select,input{font:inherit;color:var(--ink)}button,select,input[type=search]{border:1px solid #a8bdc4;background:white;border-radius:5px;padding:6px 9px}button{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #207999}.controls,.links{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.tools{margin:9px 0}.list{overflow:auto;max-height:68vh;margin-top:10px}.row{display:block;width:100%;border:0;border-top:1px solid #d9e3e6;border-radius:0;text-align:left;padding:9px 7px}.row[aria-current=true]{background:#dceff3;border-left:3px solid #23738a}.row small{display:block}.stage{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:#324955;border:1px solid #324955;margin-top:14px}.stage div{background:#162831;min-width:0}.stage b{display:block;color:#f4f7f8;padding:7px;font-size:13px}.stage canvas{width:100%;height:clamp(200px,27vw,400px);display:block}.wide{width:100%}a{color:#126381;overflow-wrap:anywhere}code{overflow-wrap:anywhere;color:#354f5b}.status{font-weight:650}.links a{background:#eef4f5;border-radius:4px;padding:3px 7px}details{border-top:1px solid var(--line);padding:9px 0}summary{cursor:pointer;font-weight:600}.reason{max-height:13em;overflow:auto;overflow-wrap:anywhere}table{border-collapse:collapse;font-size:13px;width:100%}td,th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left}footer{margin-top:12px}.key{color:#207483}#sourcePath{user-select:all}.filter{display:grid;gap:6px}.filter input{width:100%}li{overflow-wrap:anywhere}@media(max-width:860px){.layout{grid-template-columns:1fr}.list{max-height:160px}.stage{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){main{padding:10px}}
+</style></head><body><main><header><h1>源动画与统一骨架对比</h1><p id="totals"></p><p class="muted" id="stages"></p><div class="links"><a href="approval.csv">逐条审批 CSV</a><a href="source-annotations.jsonl">全部源片标注 JSONL</a><a href="index.json">文件索引 JSON</a><a href="validation.json">全批次文件校验</a></div></header>
+<div class="layout"><aside class="box"><div class="filter"><label>查找动作 <input type="search" id="search" placeholder="名称、编号或源路径"></label><select id="status" aria-label="审批状态"><option value="">全部审批状态</option><option value="pass_measured">机器可测项通过</option><option value="review">待复核</option><option value="incomplete">处理未完成</option></select><select id="cat" aria-label="选材类别"><option value="">全部类别</option></select></div><small id="matches"></small><nav id="list" class="list"></nav></aside>
+<section class="box"><h2 id="title"></h2><p id="meta" class="muted"></p><p><a id="sourcePath"></a></p><div id="files" class="links"></div><div class="stage" id="stage"></div>
+<div class="controls tools"><button id="play" type="button">播放</button><label>视角 <select id="view"><option value="2">侧视 ZY</option><option value="0">正视 XY</option><option value="1">俯视 XZ</option></select></label><label>速度 <select id="speed"><option>1</option><option>0.5</option><option>0.25</option><option>2</option></select> ×</label><label><input id="follow" type="checkbox" checked>跟随骨盆</label><button id="prev" aria-label="上一帧">−1 帧</button><button id="next" aria-label="下一帧">+1 帧</button></div>
+<input class="wide" id="frame" type="range" min="0" value="0" aria-label="同步时间轴"><output id="position" aria-live="off"></output>
+<p class="muted">四栏显示 SDK 关节点。显示尺寸按各自腿长归一，朝向按参考姿态对齐。水平线表示试算地面 Y=0。关闭跟随可查看相对首帧的水平位移。</p>
+<h2>本条审批</h2><p class="status" id="decision"></p><div id="why" class="reason"></div><div id="reports" class="links"></div>
+<details open><summary>源片标注与疑点帧段</summary><p id="obsInfo"></p><label>跳到源片候选事件 <select id="events"></select></label><p id="current"></p></details>
+<details><summary>最终 FBX 与原片的角度、方向和轨迹拟合</summary><div id="angles"></div></details>
+<details><summary>审批口径</summary><p>源与目标两次修复分别保留求解器结论。原时钟和交付文件指纹必须一致。单项修复通过仍可能触发整条待复核。</p><p>肘膝平均角差超过 12°、两侧动态标准差均超过 2° 时相关系数低于 0.75、可观测方向 P95 偏差超过 90°、源或目标求解器拒收、重定向质量标志及特殊接触语义都会进入复核。角度门槛用于本次筛查。演员、真实地面和动作意图需要制作依据。</p><p>文件名 verified 表示该阶段通过。整条动作以“本条审批”为准。源阶段或目标阶段拒收时保留上一步 FBX。可导出的未通过候选另有独立链接。所有时间范围使用零基半开区间 [起点, 终点)。</p></details>
+</section></div></main><script src="catalog.js"></script><script>
+'use strict';
+const el=id=>document.getElementById(id), labels={pass_measured:'机器可测项通过',review:'待复核',incomplete:'处理未完成',unchanged:'原样通过',repaired:'已修复',null:'未完成'};
+const cn={penetration:'低于假定地面',slide:'近地水平运动',jitter:'局部反复振动',pole_flip:'极向量突变',terminal_axis:'掌足方向突变',rhythm:'移动间停帧',phase:'可能支撑'};
+const chains=[[0,1,2,3],[0,4,5,6,7,8],[6,9],[1,10,11,12]], colors=['#ff8772','#62d8a7','#97b8e2','#6bafff'];
+const headings=['原片','源骨架修复阶段','统一骨架初解','统一骨架最终交付'];
+let selected=null,packet=null,annotation=null,token=0,playing=false,at=0,wall=0,base=0,requestId=0,skeleton=[];
+function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n}
+function link(parent,text,url){const a=node('a',text);a.href=url;parent.append(a)}
+function urlFile(f){return f.split('/').map(encodeURIComponent).join('/')}
+function score(v,d=2){return typeof v==='number'?v.toFixed(d):'—'}
+function filter(){const needle=el('search').value.trim().toLowerCase();let rs=catalog.filter(r=>(!el('status').value||el('status').value===r.approval)&&(!el('cat').value||el('cat').value===r.category)&&(r.prefix+' '+r.source).toLowerCase().includes(needle));
+el('matches').textContent=rs.length+' 条';el('list').replaceChildren();for(const r of rs){const b=node('button',r.prefix);b.className='row';b.setAttribute('aria-current',String(r.id===selected?.id));b.append(node('small',r.category+' · '+labels[r.approval]));b.onclick=()=>select(r);el('list').append(b)}return rs}
+function stop(){playing=false;cancelAnimationFrame(requestId);el('play').textContent='播放'}
+function select(r,start=0){stop();selected=r;packet=null;annotation=null;at=Math.min(r.frames-1,Math.max(0,Math.trunc(start)||0));const seq=++token;
+filter();el('title').textContent=r.prefix;el('meta').textContent=[r.category,r.family,r.take,r.fps+' fps',r.frames+' 帧'].join(' · ');el('sourcePath').textContent=r.source;el('sourcePath').href=r.href;
+el('files').replaceChildren();for(const [i,n] of r.files.entries())link(el('files'),['原始 FBX','源阶段 FBX','统一骨架最终 FBX'][i],urlFile(n));
+const dir='records/'+encodeURIComponent(r.prefix)+'/';if(r.files.length)link(el('files'),'统一骨架初解 FBX',dir+'retarget/motion.m.fbx');for(const n of r.candidates)link(el('files'),n.includes('unified')?'目标拒收候选':'源拒收候选',urlFile(n));
+el('reports').replaceChildren();for(const [label,f] of [['源片标注','source-annotation.json'],['逐条审批','approval.json'],['文件回读校验','file-verification.json'],['源修复证据','source/quality.json'],['重定向证据','retarget/quality.json'],['目标修复证据','target/quality.json']])link(el('reports'),label,dir+f);
+el('decision').textContent=[labels[r.approval],'源骨架 '+labels[r.src],'统一骨架 '+labels[r.dst]].join(' · ');
+el('why').replaceChildren();const ul=node('ul','');r.reasons.forEach(s=>ul.append(node('li',s)));if(r.reasons.length)el('why').append(ul);
+el('events').replaceChildren();el('current').textContent='';el('obsInfo').textContent='左右侧全时段共 '+r.labels+' 条状态区间，测得腿长 '+score(r.length,3)+' m。';
+const table=node('table','');const h=table.insertRow();['侧','三点角','共同有效帧','平均误差 °','P95 °','相关系数','最差帧'].forEach(k=>h.append(node('th',k)));
+const angleNames={knee:'屈膝',elbow:'屈肘',head_neck_chest:'头–颈–胸',wrist_shoulder_pelvis:'腕–肩–盆',ankle_thigh_chest:'踝–髋–胸',head_pelvis_ankle:'头–盆–踝',toe_ankle_knee:'趾–踝–膝'};
+for(const a of r.curves){const tr=table.insertRow();[a.side,angleNames[a.chain],a.samples,score(a.mae_deg),score(a.p95_deg),score(a.correlation),a.worst_frame??'—'].forEach(v=>tr.append(node('td',v)))}
+el('angles').replaceChildren(table);
+for(const [title,headers,values] of [
+ ['掌足方向与弯曲平面',['侧','方向','共同有效帧','P95 °','最差帧'],r.axes_error.map(o=>[o.side,o.axis,o.samples,score(o.p95_deg),o.worst_frame??'—'])],
+ ['关节点轨迹（单位为自身腿长，缺腿链时使用骨盆到踝部的尺度）',['侧','骨点','RMS','P95','最差帧'],r.trajectories.map(o=>[o.side,o.point,score(o.rms_leg_units,3),score(o.p95_leg_units,3),o.worst_frame])]]){
+const t=node('table',''),head=t.insertRow();headers.forEach(v=>head.append(node('th',v)));for(const line of values){const tr=t.insertRow();line.forEach(v=>tr.append(node('td',v)))}el('angles').append(node('h3',title),t)}el('frame').max=r.frames-1;el('frame').value=0;draw();
+function load(f,callback){const s=document.createElement('script');s.src=dir+f;s.onload=()=>s.remove();s.onerror=()=>{s.remove();if(token===seq)el('position').textContent='读取失败 '+f};s.dataset.seq=seq;document.body.append(s)}
+load('preview.js');load('annotation.js');}
+window.showPose=data=>{if(Number(document.currentScript.dataset.seq)!==token)return;packet=data;
+skeleton=data.pose.map((p,i)=>{if(p.reuse!==undefined)return null;const bytes=Uint8Array.from(atob(p.p),c=>c.charCodeAt(0));return {...p,v:new Int16Array(bytes.buffer)}});data.pose.forEach((p,i)=>{if(p.reuse!==undefined)skeleton[i]=skeleton[p.reuse]});draw()};
+window.showIntervals=data=>{if(Number(document.currentScript.dataset.seq)!==token)return;annotation=data;el('events').replaceChildren(new Option('选择疑点区间',''));for(const v of data.faults){const keys=Object.keys(v.values).filter(k=>Boolean(v.values[k])&&k!=='phase');if(keys.length)el('events').add(new Option(v.side+' ['+v.start+', '+v.end+') '+keys.map(k=>cn[k]).join('、'),v.start))}draw()};
+function draw(){for(let c=0;c<4;c++){const cvs=el('c'+c),rect=cvs.getBoundingClientRect(),w=Math.max(1,rect.width),h=Math.max(1,rect.height),dpi=window.devicePixelRatio||1;cvs.width=Math.round(w*dpi);cvs.height=Math.round(h*dpi);const g=cvs.getContext('2d');g.scale(dpi,dpi);if(!packet)continue;
+const p=skeleton[c],n=packet.points.length,view=+el('view').value,from=(s,j,k)=>p.v[((at*2+s)*n+j)*3+k]*p.q;
+const center=el('follow').checked?[from(0,0,0),0,from(0,0,2)]:[0,0,0];
+const factor=Math.min(w*.38,h*.34),top=view===1,by=h*.56+p.v[1]*p.q*factor;
+function xy(s,j){let x=from(s,j,view===0?0:top?0:2)-center[view===2?2:0];let y=top?from(s,j,2)-center[2]:from(s,j,1);return [w*.5+x*factor,(top?h*.5:by)-y*factor]}
+if(!top){g.strokeStyle='#49606a';g.beginPath();g.moveTo(0,by);g.lineTo(w,by);g.stroke()}
+for(let s=0;s<2;s++)for(let k=0;k<chains.length;k++){if(k===0&&s)continue;let seq=chains[k].filter(j=>p.mask[s][j]);if(k===3&&!p.mask[s][1])seq=[p.mask[s][2]?2:0,...seq];g.lineWidth=s?1.5:2.8;g.globalAlpha=s?.64:1;g.strokeStyle=g.fillStyle=colors[c];g.beginPath();seq.forEach((j,id)=>{const [x,y]=xy(s,j);id?g.lineTo(x,y):g.moveTo(x,y)});g.stroke();for(const j of seq){const [x,y]=xy(s,j);g.beginPath();g.arc(x,y,s?2.1:2.8,0,7);g.fill()}}}
+el('frame').value=at;el('position').textContent=packet?'样本 '+at+' / '+(packet.frames-1)+'　片内时间 '+packet.clock[at].toFixed(3)+' s':'正在读取关节轨迹';
+if(annotation)el('current').textContent=annotation.faults.filter(v=>v.start<=at&&at<v.end).map(v=>v.side+' · '+({low_quiet_vertical:'低位且竖直平稳',elevated:'相对抬高',rising:'上升',descending:'下降',transition:'过渡'}[annotation.motion[v.side].find(x=>x.start<=at&&at<x.end)?.state]||'足部轨迹未知')+' · '+(Object.keys(v.values).filter(k=>v.values[k]).map(k=>cn[k]).join('、')||'此帧无规则候选，其他项未知')).join('　');}
+function move(t){if(!packet)return;at=Math.max(0,Math.min(packet.frames-1,t));if(playing){wall=performance.now();base=packet.clock[at]}draw()}
+function tick(t){if(!playing||!packet)return;const clock=packet.clock,time=base+(t-wall)*.001*Number(el('speed').value);
+if(time>=clock[clock.length-1]){at=clock.length-1;draw();stop();return}
+while(at+1<clock.length&&clock[at+1]<=time)at++;draw();requestId=requestAnimationFrame(tick)}
+headings.forEach((h,i)=>{const d=node('div','');d.append(node('b',h));const c=node('canvas','');c.id='c'+i;c.setAttribute('aria-label',h);d.append(c);el('stage').append(d)});
+for(const c of new Set(catalog.map(r=>r.category)))el('cat').add(new Option(c,c));
+el('totals').textContent=catalog.length+' 条源动画 · '+catalog.filter(r=>r.approval==='pass_measured').length+' 条机器可测项通过 · '+catalog.filter(r=>r.approval==='review').length+' 条待复核';
+el('stages').textContent=['源骨架','统一骨架二次修复'].map((name,i)=>{const key=i?'dst':'src';return name+'　'+['repaired','unchanged','review'].map(k=>labels[k]+' '+catalog.filter(r=>r[key]===k).length).join(' / ')}).join('　　');
+['search','status','cat'].forEach(k=>el(k).oninput=()=>{const rows=filter();if(rows.length&&!rows.some(r=>r===selected))select(rows[0])});
+el('play').onclick=()=>{if(playing){stop();return}if(!packet)return;if(at>=packet.frames-1)at=0;base=packet.clock[at];wall=performance.now();playing=true;el('play').textContent='暂停';requestId=requestAnimationFrame(tick)};
+el('events').onchange=()=>{if(el('events').value!=='')move(+el('events').value)};el('prev').onclick=()=>move(at-1);el('next').onclick=()=>move(at+1);el('frame').oninput=()=>move(+el('frame').value);
+el('view').onchange=draw;el('follow').onchange=draw;el('speed').onchange=()=>move(at);window.addEventListener('resize',draw);const params=new URLSearchParams(location.search);select(catalog.find(r=>r.id===Number(params.get('case')))||catalog[0],Number(params.get('frame')));
+</script></body></html>

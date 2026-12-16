@@ -1,0 +1,252 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motion Bridge · 10 版验收</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4f6;color:#172937;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#132c40;color:white;padding:24px 4%}h1,h2,h3,p{margin:0 0 8px}h1{font-size:26px}h2{font-size:19px;overflow-wrap:anywhere}small,.hint{font-size:12px;color:#576d7f}header small{color:#85ded6;letter-spacing:2px}header a{color:white}
+main{margin:16px auto;width:95%;max-width:1720px}section,aside,details{background:white;border:1px solid #dce3ea;border-radius:10px;padding:16px;margin-bottom:14px;min-width:0}
+.summary,.views,.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.summary section{border-top:3px solid #1a8a85}strong{display:block;font-size:23px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:7px 0}.layout{display:grid;grid-template-columns:295px minmax(0,1fr);gap:15px}aside{position:sticky;top:10px;align-self:start}
+button,input,select,textarea{border:1px solid #cdd9e2;border-radius:6px;padding:7px;background:white;color:inherit;font:inherit;max-width:100%}button,select,summary{cursor:pointer}button:hover,.active{background:#e2f5f2;border-color:#30988a}.primary{background:#146c68;color:white}.primary:hover{background:#10514e}
+#list{max-height:62vh;overflow:auto}#list button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #e6ecee;border-radius:0;overflow-wrap:anywhere}#list small{display:block}
+.wide{width:100%}#slider{flex:1;accent-color:#146c68}a{color:#106b74;overflow-wrap:anywhere}
+article{min-width:0;background:#f4f7fa;border-radius:7px;padding:10px}canvas{display:block;width:100%}.view{height:270px;background:#102434;border-radius:6px}#curve{height:140px;cursor:crosshair}
+.bad{color:#ae3b20}.good{color:#00865c}summary{font-weight:600}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:6px;border-bottom:1px solid #e4e9ed}th{color:#4f6572;font-weight:500}
+#warning{background:#fff7e9;padding:9px;border-radius:5px;color:#87501c}#notes{min-height:56px}.scroll{overflow:auto}label{display:block}#events button{font-size:12px}
+@media(max-width:960px){.layout{grid-template-columns:1fr}aside{position:static}#list{max-height:175px}.summary,.fields{grid-template-columns:1fr 1fr}.views{gap:4px}article{padding:4px}.view{height:215px}}
+@media(max-width:570px){.summary,.fields{grid-template-columns:1fr}.view{height:160px}section{padding:8px}article{font-size:11px}h1{font-size:21px}}
+</style>
+<header><small>MOTION BRIDGE　/　BBK　·　10</small><h1>多接触点全身 IK　测试与反馈</h1>
+按 FBX 原始采样帧同步查看源动作、09 和 10。全部样本保留人工复核标记。　<a href="联合求解明细.csv">下载逐条指标 CSV</a></header>
+<main><div id="cards" class="summary"></div>
+<section><h2>同一批动作的变化</h2><div id="headline"></div><div class="scroll"><table id="stats"></table></div>
+<div id="chips" class="row"></div><div class="hint">点击标签筛选。计数按文件去重，一条可以有多类证据。没有人工真值，不能从命中数计算分类准确率。</div></section>
+<section><h2>专项验收与复现</h2><div id="checks" class="scroll"></div><div class="row" id="picks"></div>
+<p>下方同步回放三个 FBX 的骨架。曲线可以切换到护具最低点或刚体跟踪误差。点击重点样本可直接跳转。</p>
+<div class="row" id="risks"></div>
+<a href="联合支撑窗.csv">逐窗滑移与主动滑行 CSV</a>　<a href="acceptance.json">验收统计 JSON</a></section>
+<details><summary>约束如何工作 · 测量方法与适用边界</summary>
+<h3>1　先保护动作，再优化接触</h3>
+<p>10 版从上一版的候选姿势继续求解。按 09 版的原支撑区间、接触点速度和鞋底高度选出至少 72 ms 的近地段。普通鞋底候选低于 25 mm，穿戴测试放宽至 36 mm。接触点水平速度须低于 0.44 m/s。排除滑行、腾空、单脚锁定核心和同侧滚动。高低支撑面证据不足时保留前一阶段结果。</p>
+<h3>2　用同一组方程分配改变量</h3>
+<p>每个采样点优化骨盆平移、双踝位置和脊柱根部旋转，共 12 个变量。双腿保持长度和弯曲方向。头、脖子、手腕与全身质心约束限制上半身偏移。手臂保留原有局部旋转。足部保持原世界朝向。估计护具最低顶点对髋、膝及脚踝的变化率，合并进同一次阻尼最小二乘求解。若兼顾水平滑移与高度的方案不够稳定，则比较保持双脚水平位置的候选。</p>
+<p>四倍采样回读检查骨长、承重高度、滑移、极向量、膝三阶导数、上身位移与护具穿地。上身关键点最大位移限制为 16 mm。单个原窗的水平 RMS 允许 0.00001 m/s 回读余量。护具低于 −0.5 mm 算穿地，之前距地 3 mm 以内的护具点要求修正后整体最低点不超过 5 mm。未通过则保留前一阶段。</p>
+<h3>3　独立测量鞋底与护具</h3>
+<p>按相同采样点比较三版参考蒙皮。每只鞋分别取变形顶点最低高度的绝对值，再按采样点数加权平均。零面为 Y=0，同时接触以 09 版护具最低点不高于 3 mm 且鞋底处于近地支撑段为准。正值离地与负值穿透在绝对值统计中均计入偏差。曲线显示带符号高度。图表按原始整帧绘制，统计使用四倍采样。没有可复现时段记录的样本不计入近地均值。候选片段由规则筛选，未经人工标注。</p>
+<p>护具穿戴仍按 6 个源文件的 SHA-256 假设。参考绑定有 3,144 个护腿顶点。缺失的 Calf_Blend 按绑定偏移跟随小腿。仅检验与静态平面的接触，不含护具弹性和自碰撞。骨架回放未显示网格。鞋底曲线在有独立蒙皮回读时使用真实权重，其他文件使用标记的鞋底代理。</p>
+<h3>4　全片回归</h3>
+<p>全片滑移沿用 09 版全部原窗，取同一鞋底材料点相邻帧水平速度的 RMS，再取每条最差窗。包含有意滑动，不能将所有高值视作滑步。变动 ±0.001 m/s 记持平。使用同一 MuJoCo 控制器、约 130 ms 质心初速拟合、自由根与限扭矩，约 250 ms 重置，取逐帧骨点平均跟踪误差 P95。变动 ±1 mm 记持平。此项反映简化模型的跟踪难度，并非 FBX 写回误差。</p>
+<p id="profile"></p></details>
+<div class="layout"><aside><h2>动作目录 <span id="count"></span></h2><input class="wide" id="search" placeholder="输入动作名或编号">
+<div class="row"><select id="filter"></select><select id="sort"><option value="name">按文件名</option><option value="delta">跟踪退步优先</option><option value="change">滑移退步优先</option><option value="best">滑移改善优先</option></select></div>
+<div id="list"></div></aside>
+<div style="min-width:0"><section><h2 id="name"></h2><p id="info"></p><div id="joint" style="background:#e5f5f0;padding:10px;margin-bottom:8px"></div><div id="warning"></div>
+<div class="row"><button id="play" class="primary">播放</button><button id="back">−1</button><button id="next">+1</button><input type="range" id="slider" min="0"><span id="frame"></span>
+<select id="speed"><option value="1">1×</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select>
+<select id="angle"><option value="0">正视 XY</option><option value="90">侧视 ZY</option><option value="45">斜视 45°</option></select>
+<select id="zoom"><option value="">全身</option><option value="L">放大左脚</option><option value="R">放大右脚</option></select></div>
+<div class="views" id="views"></div><p class="hint">三图共用源骨盆水平中心及同一比例，竖直位置保留。亮色为角色右侧。预览绘制 FBX 实测骨架，未显示蒙皮。</p>
+<div class="row"><select id="line"><option value="pad" disabled>护具最低点 mm</option><option value="R" selected>右脚最低点 mm</option><option value="L">左脚最低点 mm</option><option value="rigid">刚体跟踪误差 mm</option></select><span id="reading"></span></div><canvas id="curve"></canvas>
+<div class="scroll"><table id="compare"></table></div>
+<h3>近地段鞋底绝对偏差 · 09 → 10 · 点击定位</h3><div id="slices" class="row"></div><h3>源动作接触证据 · 点击定位</h3><div id="events" class="row"></div><p id="windows" class="hint"></p>
+<details><summary>10 校验提示与本地文件</summary><div id="reasons"></div><div id="links"></div></details></section>
+<section><h2>人工复核</h2><p>对所选版本整条动作评分。填写需要回看的帧段，索引从 0 开始。1 分代表严重失真，3 分代表局部需改，5 分代表可直接使用。相同原始录制的剪辑与换绑版本填写同一录制组。</p>
+<div class="fields"><label>版本<select class="wide" id="version"></select></label><label>审核人<input class="wide" id="who"></label><label>独立录制组<input class="wide" id="group"></label>
+<label>整条评分<select class="wide" id="score"><option value="">未评分</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label><label>起始帧<input class="wide" type="number" min="0" id="start"></label><label>结束帧（含）<input class="wide" type="number" min="0" id="end"></label>
+<label>实际接触类型<select class="wide" id="truth"><option>未知</option><option>膝或护具支撑</option><option>高低面支撑</option><option>主动滑行</option><option>足底滚动</option><option>普通支撑</option><option>腾空</option><option>混合</option></select></label></div>
+<div class="row"><label>反馈类型 <select id="feedback"><option>未指定</option><option>动作可用</option><option>支撑脚浮动</option><option>鞋底穿地</option><option>护具穿地或悬空</option><option>滑步</option><option>误锁主动滑行</option><option>膝部或极向量抖动</option><option>躯干偏移过大</option><option>其他</option></select></label>
+<button id="markStart">当前帧设为起点</button><button id="markEnd">当前帧设为终点</button></div>
+<textarea class="wide" id="notes" placeholder="填写接触依据、异常位置或需要保护的动作"></textarea>
+<div class="row"><label><input type="checkbox" id="confirm"> 我已检查动作并确认评分</label><button id="save" class="primary">保存此评分</button><button id="export">导出审核 JSON</button><span id="saved"></span></div>
+<p class="hint">按源文件、输出指纹、版本与审核人保存，每个版本每人一份整片评分。浏览器存储可能受限，请及时导出。仅人工确认记录可进入离线训练。</p></section></div></div></main>
+<script type="application/json" id="payload">__DATA__</script><script>
+'use strict'
+const $=id=>document.getElementById(id),{stats:S,profile:P,rows:R}=JSON.parse($('payload').textContent)
+const keys=['src','v9','v10'],names={src:'源动作',v9:'09 版',v10:'10 版'}, colors=['#d16142','#427ab3','#009472']
+const types={pad:'膝或护具',level:'高低面',lower_unknown:'低面待定',slide:'主动滑行',roll:'足底滚动'},units={pad:'旧膝部代理 mm',level:'鞋底高度 mm',lower_unknown:'鞋底高度 mm',slide:'骨盆水平行程 mm',roll:'俯仰变化 °'}
+const fmt=(v,n=1)=>v==null?'—':Number(v).toFixed(n), esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const tr=(a,h='td')=>'<tr>'+a.map(x=>'<'+h+'>'+x+'</'+h+'>').join('')+'</tr>'
+const M=S.metrics, card=(label,value,detail)=>'<section>'+label+'<strong>'+value+'</strong><small>'+detail+'</small></section>'
+$('cards').innerHTML=card('联合 IK 采用情况',S.applied+' / '+S.n+' 条',(S.applied-S.vertical)+' 条同时修正水平和高度 · '+S.vertical+' 条保留足部水平位置')+card('护具与鞋底同时近地 · 鞋底偏差',fmt(M.v9.overlap,2)+' → '+fmt(M.v10.overlap,2)+' mm',S.simultaneous_files+' 条动作 · '+S.simultaneous+' 个单侧采样点')+card('近地支撑段 · 鞋底偏差',fmt(M.v9.gap,2)+' → '+fmt(M.v10.gap,2)+' mm',S.span_files+' 条可测 · '+S.span_n+' 个时段')
+$('headline').textContent='按 09 版冻结的原窗统计，'+S.valid+' 条可比较动作的最差窗滑移改善 / 持平 / 退步为 '+S.slip.join(' / ')+'。同控制器跟踪误差为 '+S.rigid.join(' / ')+'。'
+$('checks').innerHTML='<table>'+tr(['检查项','测试数据','解读'],'th')+[
+ ['近地时段鞋底绝对偏差',S.intervals.join(' / ')+' 段','改善 / 持平 / 退步，容差 1 mm'],
+ ['护具穿地',M.v9.penetration+' → '+M.v10.penetration+' 个采样，最低 '+fmt(M.v10.pad,2)+' mm',M.v10.penetration?'复查':'通过几何检查'],
+ ['左右脚逐采样检查',S.shoe_check+' 个鞋底采样，新增恶化 '+S.shoe_worse+' 个','低于 −0.5 mm 且比 09 加深超过 0.05 mm'],
+ ['主动滑行',S.slide_n+' 段，首末骨盆水平距离最大变化 '+fmt(S.slide_error,3)+' mm',S.slide_error<=1?'通过距离检查':'复查'],
+ ['上身关键点',fmt(S.upper,2)+' mm 最大位移','相对前一阶段'],
+ ['稳定支撑',M.v10.ok+' / '+S.valid+' 条最差窗 ≤ 0.05 m/s',M.v10.ok===S.valid?'通过':'未达全片目标'],
+ ['膝部连续性',M.v10.extra+' 次新增跳变，'+M.v10.jerk+' 条 jerk 超限',M.v10.extra+M.v10.jerk?'复查':'通过可测项'],
+ ['同一控制器跟踪 P95 中位数',fmt(M.v9.p95,2)+' → '+fmt(M.v10.p95,2)+' mm','单列退步，见下方']
+].map(a=>tr(a)).join('')+'</table>'
+for(const [name,label,f,side] of [['Catcher_Blocking_Left','捕手 · 左脚 68 帧',68,'L'],['Catcher_Blocking_Left','护具 · 106 帧',106,'pad'],['Catcher_BoundBall_Catch_Giveup_Right','护具与左脚 · 76 帧',76,'L'],['Catcher_Blocking_Right','双腿支撑 · 110 帧',110,'L'],['P686613_R_throw_2','单脚换重 · 45 帧',45,'R'],['Runner_BaseSliding_HeadFirst_Steal','主动滑行 · 24 帧',24,'rigid']]){
+ const r=R.find(x=>x.name===name);if(!r)continue
+ const b=document.createElement('button');b.textContent=label;b.onclick=()=>{$('filter').value='all';$('search').value='';$('line').value=side;openItem(r);seek(f);$('name').scrollIntoView({block:'start'})};$('picks').append(b)
+}
+$('stats').innerHTML=tr(['版本','滑移中位数 m/s','≤ 0.05 m/s','跟踪 P95 中位数 mm','新增膝跳变','膝 jerk 超限条数'],'th')+keys.map(k=>tr([names[k],fmt(M[k].slip,4),M[k].ok+' / '+S.valid,fmt(M[k].p95,2),M[k].extra,M[k].jerk])).join('')
+for(const [label,match] of [['同控制器跟踪退步',r=>r.delta>1],['存在鞋底偏差增大的时段',r=>r.worse]]){
+ const d=document.createElement('div');d.className='row';d.textContent=label+'（超过 1 mm）'
+ for(const r of R.filter(match)){
+  const b=document.createElement('button');b.textContent=r.name;b.className='bad';b.onclick=()=>{
+   const span=label.includes('鞋底')?r.ik.spans.find(s=>s.v10.gap>s.v9.gap+1):null
+   $('filter').value='all';$('search').value='';$('line').value=span?span.side:'rigid';openItem(r);seek(span?Math.round((span.start+span.stop-1)/8):r.versions.v10.rigid.peak_frame);$('name').scrollIntoView()
+  };d.append(b)
+ }
+ if(d.children.length)$('risks').append(d)
+}
+const filters={'all':'所有动作',accepted:'采用联合 IK',skipped:'保留前阶段',paired:'护具与足底',...types,gear:'穿戴清单',worse:'滑移退步',physics:'跟踪退步',better:'滑移改善',fallback:'安全回退'}
+for(const [k,v] of Object.entries(filters))$('filter').add(new Option(v,k))
+for(const [k,v] of Object.entries(S.events)){
+ const btn=document.createElement('button');btn.textContent=types[k]+'　'+v[0]+' 条 / '+v[1]+' 段'
+ btn.onclick=()=>{$('search').value='';$('filter').value=k;catalog(true);$('name').scrollIntoView({block:'center'})};$('chips').append(btn)
+}
+const massKeys={torso:'躯干',head:'头颈',Thigh:'大腿',Calf:'小腿',Foot:'足部',UpperArm:'上臂',LowerArm:'前臂',Hand:'手'}
+$('profile').textContent=P.reference+' · MuJoCo '+P.engine+' · '+P.mass_kg+' kg。'+Object.entries(massKeys).map(([k,v])=>v+' '+fmt((P.mass[k]??P.mass[k+'_L']+P.mass[k+'_R'])*100,2)+'%').join('，')+'。各版本中最大的全片平均骨点建模误差为 '+fmt(S.geometry,5)+' mm。'
+let item,frame=0,running=false,previous=0
+function catalog(select=false){
+ let f=$('filter').value,q=$('search').value.trim().toLowerCase(),sort=$('sort').value
+ let items=R.filter(r=>r.name.toLowerCase().includes(q)&&(f==='all'||f==='accepted'&&r.ik.applied||f==='skipped'&&!r.ik.applied||f==='paired'&&r.versions.v10.overlap!=null||r.flags.includes(f)||f==='gear'&&r.gear||f==='worse'&&r.change>.001||f==='better'&&r.change<-.001||f==='physics'&&r.delta>1||f==='fallback'&&r.outcome===f))
+ if(sort!=='name'){const get=r=>sort==='best'?(r.change==null?-Infinity:-r.change):r[sort]??-Infinity;items.sort((a,b)=>get(b)-get(a))}
+ $('list').replaceChildren();$('count').textContent=items.length
+ for(const i of items){
+  const b=document.createElement('button');b.classList.toggle('active',i===item)
+  b.innerHTML=esc(i.name)+'<small>'+(i.flags.map(k=>types[k]).join(' · ')||'无专项标签')+'　'+(i.delta==null?'新增':i.change==null?'无窗':'Δ '+fmt(i.change,4)+' m/s')+'</small>'
+  b.onclick=()=>openItem(i);$('list').append(b)
+ }
+ if(select&&items.length)openItem(items[0])
+}
+for(const id of ['filter','sort','search'])$(id).oninput=()=>catalog(true)
+const outcome={partial:'部分修复',fallback:'安全回退',original:'保留原样'}
+function openItem(r){
+ stop();item=r;catalog();$('line').options[0].disabled=!r.gear;if(!r.gear&&$('line').value==='pad')$('line').value='R';$('name').textContent=r.name;$('slider').max=r.frames-1
+ $('info').textContent=r.frames+' 帧　'+r.fps+' fps　'+outcome[r.outcome]+' · '+r.stage+'　刚体参考面 '+fmt(r.plane*1000)+' mm　'+(r.delta==null?'新增专项':'10 相对 09 跟踪差 '+fmt(r.delta,2)+' mm')
+ $('warning').textContent=r.reason
+ const z=r.ik
+ $('joint').textContent=(z.applied?'联合 IK 已采用　'+(z.vertical?'保留双脚水平位置':'同时修正水平和高度')+'　强度 '+fmt(z.strength,2)+'　骨盆 '+fmt(z.pelvis_mm,2)+' mm　脊柱 '+fmt(z.spine_deg,2)+'°　腿部 '+fmt(z.max_leg_deg,2)+'°　上身峰值 '+fmt(z.max_upper_mm,2)+' mm':'保留前一阶段　'+z.reason)+'。曲线来源为'+(r.versions.v10.mesh?'参考鞋底蒙皮。':'鞋底代理。')
+ $('slices').replaceChildren()
+ for(const s of z.spans||[]){
+ const btn=document.createElement('button')
+ btn.textContent=(s.side==='L'?'左':'右')+'脚 '+s.start/4+'–'+(s.stop-1)/4+' 帧　'+fmt(s.v9.gap,2)+' → '+fmt(s.v10.gap,2)+' mm'+(s.overlap?'　护具同时近地 '+s.overlap+' 个采样':'')
+ if(s.v10.gap>s.v9.gap+1)btn.className='bad'
+ btn.onclick=()=>{stop();$('line').value=s.side;$('start').value=Math.ceil(s.start/4);$('end').value=Math.floor((s.stop-1)/4);seek(Math.round((s.start+s.stop-1)/8))}
+ $('slices').append(btn)
+ }
+ if(!z.spans?.length)$('slices').textContent='没有可对照的近地段记录。'
+ $('views').innerHTML=keys.map((k,i)=>'<article><b style="color:'+colors[i]+'">'+names[k]+'</b><canvas class="view" id="canvas'+i+'"></canvas><div id="pos'+i+'"></div></article>').join('')
+ const map=(fn)=>keys.map(k=>r.versions[k]?fn(r.versions[k]):'—')
+ $('compare').innerHTML=tr(['指标',...keys.map(k=>names[k])],'th')+[
+ ['近地鞋底偏差 · mm',v=>fmt(v.gap,2)],['护具同时近地时鞋底偏差 · mm',v=>fmt(v.overlap,2)],['最差支撑窗 RMS · m/s',v=>fmt(v.slip,4)],['护具最低点 · mm',v=>fmt(v.pad_min,2)],['护具最低帧',v=>fmt(v.pad_worst,2)],['护具穿地采样数',v=>v.penetration??'—'],['原控制器 P95 · mm',v=>fmt(v.rigid.legacy_p95,2)],['同初速新控制器 P95 · mm',v=>fmt(v.rigid.same_initial_p95,2)],['新控制器含预估初速 P95 · mm',v=>fmt(v.rigid.p95,2)],['根跟踪 P95 · mm',v=>fmt(v.rigid.root)],
+ ['跟踪误差峰值所在帧',v=>v.rigid.peak_frame],['膝 jerk 最大 P95 · m/s³',v=>fmt(v.jerk)],['新增可测膝跳变',v=>v.extra]
+ ].map(([k,fn])=>tr([k,...map(fn)])).join('')
+ $('events').replaceChildren()
+ r.events.forEach((e,i)=>{
+  const b=document.createElement('button')
+  b.textContent=types[e.kind]+' '+({L:'左',R:'右',body:'全身'})[e.side]+' '+e.start+'–'+e.stop+' 帧  |  '+units[e.kind]+'　'+map(v=>fmt(v.measurements[i])).join(' / ')
+  b.onclick=()=>{stop();seek(Math.round(e.start));$('start').value=Math.ceil(e.start);$('end').value=Math.floor(e.stop);$('line').value=e.side==='body'?'rigid':e.side;draw()}
+  $('events').append(b)
+ })
+ if(!r.events.length)$('events').textContent='没有达到专项阈值的时段。'
+ $('windows').textContent='整帧测量按源 / 09 / 10 排列。冻结支撑窗 RMS（m/s）　'+(r.windows.map(([s,a,b],i)=>s+' '+a+'–'+(b-1)+' 帧　'+map(v=>fmt(v.slips[i],4)).join(' / ')).join('　·　')||'无可比支撑窗')
+ $('reasons').innerHTML=r.warnings.map(t=>'<p>'+esc(t)+'</p>').join('')
+ $('links').replaceChildren()
+ for(const [label,path] of [...keys.filter(k=>r.versions[k]).map(k=>[names[k],r.versions[k].path]),['QA',r.audit]]){
+  const a=document.createElement('a');a.href='file:///'+path.replaceAll('\\','/');a.textContent=label+'　'+path;a.style.display='block';$('links').append(a)
+ }
+ $('version').replaceChildren();for(const k of keys.filter(k=>r.versions[k]))$('version').add(new Option(names[k],k))
+ $('version').value='v10';restore()
+ seek(r.name==='P686613_R_throw_2'?45:0)
+}
+function canvas(id){
+ const c=$(id),w=c.clientWidth,h=c.clientHeight,d=window.devicePixelRatio||1;c.width=w*d;c.height=h*d
+ const ctx=c.getContext('2d');ctx.scale(d,d);ctx.font='12px Segoe UI,Microsoft YaHei';return [ctx,w,h]
+}
+const edge=P.edges.map(([a,b])=>[P.keys.indexOf(a),P.keys.indexOf(b)])
+const series=v=>$('line').value==='pad'?v.pad:$('line').value==='rigid'?[null,...v.rigid.series]:(v.mesh||v.soles)[$('line').value]
+function draw(){
+ const zoom=$('zoom').value
+ const origin=item.versions.src.xyz[frame][zoom?P.keys.indexOf('Foot_'+zoom):0],theta=+$('angle').value*Math.PI/180
+ const u=p=>(p[0]-origin[0])*Math.cos(theta)+(p[2]-origin[2])*Math.sin(theta)
+ const all=Object.values(item.versions).flatMap(v=>v.xyz[frame])
+ const span=zoom?600:Math.max(920,...all.map(p=>Math.abs(u(p))))*2.25
+ const low=zoom?Math.min(-85,origin[1]-170):Math.min(-220,...all.map(p=>p[1]-100)),high=zoom?Math.max(415,origin[1]+120):Math.max(1970,...all.map(p=>p[1]+160))
+ keys.forEach((k,i)=>{
+  const [g,w,h]=canvas('canvas'+i),v=item.versions[k]
+  const scale=Math.min(w/span,h/(high-low)),x=p=>w/2+u(p)*scale,y=p=>h*.5+((high+low)*.5-p[1])*scale
+  if(!v){g.fillStyle='#e5edf1';g.textAlign='center';g.fillText('无 09 版',w/2,h/2);return}
+  const line=(x1,y1,x2,y2,color,width)=>{g.beginPath();g.strokeStyle=color;g.lineWidth=width;g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()}
+  for(let j=-2000;j<=2000;j+=250)line(w/2+j*scale,0,w/2+j*scale,h,'#1b3446',1)
+  for(let j=-500;j<3500;j+=250)line(0,y([0,j]),w,y([0,j]),j===0?'#95b7c7':'#1b3446',1)
+  const pts=v.xyz[frame]
+  for(const [a,b] of edge){
+   const p=pts[a],q=pts[b],color=P.keys[a].endsWith('_R')?['#ffad86','#a6dcff','#79f1cf'][i]:['#c25c46','#4887dc','#17a891'][i]
+   line(x(p),y(p),x(q),y(q),color,3.8)
+  }
+  for(const p of pts){g.fillStyle='#f0f7fa';g.beginPath();g.arc(x(p),y(p),2.2,0,Math.PI*2);g.fill()}
+  if(zoom){
+   const level=(v.mesh||v.soles)[zoom][frame]
+   line(0,y([0,level]),w,y([0,level]),level<-.5?'#ff997f':'#ffd67d',1.8)
+   g.fillStyle='#ffdc8a';g.fillText('鞋底高度 '+fmt(level,2)+' mm',10,18)
+  }
+  $('pos'+i).textContent='左 '+fmt((v.mesh||v.soles).L[frame])+'　右 '+fmt((v.mesh||v.soles).R[frame])+' mm'
+ })
+ const [g,w,h]=canvas('curve')
+ const values=Object.values(item.versions).flatMap(series).filter(v=>v!==null)
+ const lo=Math.min(0,...values),hi=Math.max(1,...values)
+ const x=t=>44+(w-55)*t/(item.frames-1),y=v=>12+(h-26)*(hi-v)/(hi-lo)
+ for(const s of item.ik.spans||[]){
+  if(['L','R'].includes($('line').value)&&s.side!==$('line').value)continue
+  g.fillStyle=s.overlap?'#ffebc799':'#d7eee899';g.fillRect(x(s.start/4),8,x((s.stop-1)/4)-x(s.start/4),h-20)
+ }
+ for(const v of [hi,(hi+lo)/2,lo]){g.fillStyle='#e0e7ee';g.fillRect(42,y(v),w-44,1);g.fillStyle='#556877';g.fillText(fmt(v,0),0,y(v)+4)}
+ $('reading').innerHTML=keys.map((k,i)=>{
+  if(!item.versions[k])return ''
+  const vals=series(item.versions[k]);g.beginPath();g.strokeStyle=colors[i];g.lineWidth=2;g.setLineDash(i===1?[5,4]:[])
+  vals.forEach((v,j)=>{if(v!==null)g.lineTo(x(j),y(v))});g.stroke();return '<b style="color:'+colors[i]+'">'+names[k]+' '+fmt(vals[frame],2)+'</b>'
+ }).join('　')
+ g.fillStyle='#172937';g.fillRect(x(frame),0,1,h)
+}
+function seek(f){frame=Math.max(0,Math.min(f,item.frames-1));$('slider').value=frame;$('frame').textContent=frame+' / '+(item.frames-1)+' 帧';draw()}
+function stop(){running=false;$('play').textContent='播放';cancelAnimationFrame(previous)}
+function tick(now){
+ const dt=(now-running.start)*.001*running.fps*Number($('speed').value)
+ const f=(running.from+Math.floor(dt))%item.frames
+ if(frame!==f)seek(f)
+ previous=requestAnimationFrame(tick)
+}
+$('play').onclick=()=>{if(running)return stop();const [a,b=1]=item.fps.split('/').map(Number);running={start:performance.now(),fps:a/b,from:frame};$('play').textContent='暂停';previous=requestAnimationFrame(tick)}
+$('slider').oninput=()=>{stop();seek(+$('slider').value)};$('back').onclick=()=>{stop();seek(frame-1)};$('next').onclick=()=>{stop();seek(frame+1)}
+$('curve').onclick=e=>{stop();seek(Math.round((e.offsetX-44)/($('curve').clientWidth-55)*(item.frames-1)))}
+$('zoom').onchange=()=>{if($('zoom').value)$('line').value=$('zoom').value;draw()}
+$('angle').onchange=$('line').onchange=draw;window.onresize=()=>{if(item)draw()}
+$('markStart').onclick=()=>{$('start').value=frame}
+$('markEnd').onclick=()=>{$('end').value=frame}
+const storageKey='motion-bridge.review.10.'+R[0].versions.v10.sha
+let labels={}
+try{labels=JSON.parse(localStorage.getItem(storageKey)||'{}')}catch{}
+const id=()=>[item.sha256,$('version').value,item.versions[$('version').value].sha,$('who').value.trim().toLowerCase()].join('|')
+function restore(){
+ const a=labels[id()]||{}
+ $('group').value=a.recording||Object.values(labels).find(x=>x.source_sha===item.sha256)?.recording||''
+ $('score').value=a.score||'';$('notes').value=a.notes||'';$('truth').value=a.truth||'未知'
+ $('feedback').value=a.feedback||'未指定'
+ $('start').value=a.start??0;$('end').value=a.end??item.frames-1;$('confirm').checked=false
+ $('saved').textContent=(a.status?'已保存　':'')+'已确认 '+Object.keys(labels).length+' 条'
+}
+$('version').onchange=restore
+$('who').onchange=()=>{if(labels[id()])restore()}
+$('save').onclick=()=>{
+ const version=$('version').value,reviewer=$('who').value.trim(),recording=$('group').value.trim(),score=+$('score').value,start=+$('start').value,end=+$('end').value
+ if(!reviewer||!recording||!score||!$('confirm').checked||!Number.isInteger(start)||!Number.isInteger(end)||$('start').value===''||$('end').value===''||start<0||end<start||end>=item.frames)return alert('请填写审核人、录制组、评分和有效帧段，并勾选人工确认。')
+ labels[id()]={version,reviewer,recording,score,start,end,name:item.name,source_sha:item.sha256,sha:item.versions[version].sha,status:'confirmed',truth:$('truth').value,feedback:$('feedback').value,notes:$('notes').value,at:new Date().toISOString()}
+ restore()
+ try{localStorage.setItem(storageKey,JSON.stringify(labels))}catch{$('saved').textContent='仅在内存中保存，请立即导出'}
+}
+$('export').onclick=()=>{
+ const link=document.createElement('a');link.download='human-review-10.json'
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(Object.values(labels),null,2)],{type:'application/json'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+}
+openItem(R.find(x=>x.name==='Catcher_Blocking_Left')||R[0]);if(item.gear){$('line').value='L';seek(68)}
+</script></html>
+
+
+
+

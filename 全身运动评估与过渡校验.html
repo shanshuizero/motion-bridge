@@ -1,0 +1,102 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motion Bridge · 全身运动评估与过渡校验</title>
+<style>
+:root{font:16px/1.75 "Microsoft YaHei UI","Noto Sans SC",sans-serif;color:#193347;background:#f3f6f8;--teal:#087665;--blue:#255ea5}
+body{margin:0}header{background:#112e40;color:white;padding:42px max(5vw,calc((100vw - 1140px)/2)) 34px}header p{color:#bbd8e2;max-width:850px}h1{font-size:clamp(26px,4vw,40px);margin:8px 0;line-height:1.34}h2{font-size:23px;margin-top:0;color:#143c55}h3{margin-bottom:5px}a{color:var(--blue);text-underline-offset:4px}nav a{display:inline-block;margin:4px 15px 4px 0;color:#aee8de}main{max-width:1140px;margin:24px auto;padding:0 3%}section{background:white;border:1px solid #dee8ed;border-radius:12px;padding:clamp(17px,3vw,32px);margin-bottom:20px;overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th,td{border-bottom:1px solid #dfe8ee;text-align:left;vertical-align:top;padding:10px}th{background:#edf3f8}tr:hover td{background:#f7fbfc}td:first-child{min-width:7em}code{background:#edf4f7;padding:2px 5px;word-break:break-word}small{font-size:14px;color:#526c7a}.accent{color:var(--teal);font-weight:bold}aside{padding:12px 18px;background:#edf8f5;border-left:4px solid var(--teal);margin:18px 0}aside.warn{background:#fff6e8;border-color:#dd9230}svg{width:100%;height:auto}input{width:100%;accent-color:var(--teal)}.cards{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}.cards div{background:#edf4f7;padding:12px;border-radius:8px}.cards b{display:block;font-size:26px;color:#116e66}li{margin:6px 0}p{margin:10px 0 14px}output{font-variant-numeric:tabular-nums;font-weight:bold} @media print{body{background:white}section{break-inside:avoid}nav{display:none}}
+</style></head>
+<body><header><div>MOTION BRIDGE　/　NATIVE BIPED　/　2026.12.15</div><h1>动作合理性、全身姿势与过渡校验</h1><p>从一只脚的独立下落，到整段动作的节奏与支撑。本文对应 Windows 离线 CLI 的 <b>--stable-biped</b> 路径和 BBK 重点回归集。</p>
+<nav><a href="#result">回归结果</a><a href="#case">踏空案例</a><a href="#current">原有规则</a><a href="#body">统计与全身 IK</a><a href="#sim">物理模拟</a><a href="#solver">方案选择</a><a href="#paper">论文与代码</a></nav></header><main>
+<section id="result"><h2>01　先看可验证的结论</h2>
+<div class="cards"><div><b>130 / 130</b>导出并回读</div><div><b>8 + 106</b>原失败与滑移增加样本</div><div><b>14 + 2</b>跳跃类和补充样例</div><div><b>130</b>仍需复核</div></div>
+<p>这是一批已知困难动作。每条动作都使用原 FBX 时钟和参考鞋底。比较程序用 07 版定义的同一相位窗口重测源、06、07 三份动画。相位来源包含求解器识别的换重区间，因此这些窗口不是独立人工真值。</p>
+<table><thead><tr><th>同相位复核指标</th><th>源动画</th><th>06 版</th><th>07 版</th></tr></thead><tbody>
+<tr><td>单脚踏空候选段</td><td>34</td><td>12</td><td>12</td></tr>
+<tr><td>支撑滑移候选段</td><td>417</td><td>409</td><td>409</td></tr>
+<tr><td>支撑悬空候选段</td><td>162</td><td>194</td><td>194</td></tr>
+<tr><td>轨迹折返候选段</td><td>58</td><td>60</td><td>59</td></tr>
+<tr><td>四肢极向量突转候选段</td><td>50</td><td>50</td><td>50</td></tr>
+<tr><td>全身可达性冲突候选段</td><td>1</td><td>25</td><td>25</td></tr>
+<tr><td>质心模拟偏差候选段</td><td>141</td><td>180</td><td>180</td></tr>
+<tr><td>每片模拟误差 P95 的中位数</td><td>30.97 mm</td><td>37.45 mm</td><td>37.45 mm</td></tr>
+</tbody></table>
+<small>表中事件按关节、时段计数，可在同一文件内重复出现。125 条有可评估的物理时间窗。5 条缺乏足够长的同相位窗口。独立 SDK 回读中，膝部三阶导数超限 0 条。源相邻可测极向量变化小于 30°、输出大于 60° 的新增膝跳变为 0 次。最大腿部骨长差为 0.000027 mm。这里与表中“全部四肢突转”使用不同定义。</small>
+<aside>31 条采用了单脚换重，其中 29 条有多个可行方案，2 条采用五次过渡。最终 76 条标为部分修复，54 条至少回退一次。与 06 版相比，原始支撑窗的最差滑移没有超过 0.00001 m/s 的变化。07 版在这一组中主要增加了诊断维度。</aside>
+<aside class="warn">与源片相比，两版的悬空、质心偏差和可达性冲突提示更多。不能据此宣布动作更真实。重点复核地面高度、投手丘、捕手护具、主动滑行和支撑窗划分。物理代理的绝对阈值仍需用人工标签和已知地面标定。</aside>
+<p>逐片差异集中在四条投球动作。P669373_L_throw_2 减少一个统计折返关节帧。P628317_R_throw_2 和 P656756_L_throw_2 的模拟 P95 约下降 0.13 和 0.03 mm。P452657_L_throw_1 的同项约增加 0.01 mm。这些小差异不构成肉眼质量改善的证据。</p>
+<p><a href="file:///E:/work/BBK/fit_anim/fix_07_anim_02_regression/06与07同相位评估.csv">同相位对比</a>　<a href="file:///E:/work/BBK/fit_anim/fix_07_anim_02_regression/SDK独立回读.csv">逐条 SDK 回读</a>　<a href="file:///E:/work/BBK/fit_anim/fix_07_anim_02_regression/全身评估.csv">逐段风险列表</a>　<a href="file:///E:/work/BBK/fit_anim/fix_07_anim_02_regression/清单.csv">全部输出版本</a></p></section>
+<section id="case"><h2>02　投球换重时，右脚为什么像踩空</h2><h3>P686613_R_throw_2 · 右鞋底最低点</h3>
+<p>拖动下方滑块查看实际 FBX 采样。横轴为从 0 开始的采样帧号，纵轴为鞋底代理相对于世界 Y=0 的高度。橙色是源动画，绿色是 07 版。阴影标出第 41–47 帧。</p>
+<svg id="plot" viewBox="0 0 940 260" role="img" aria-label="右脚源动画与输出高度折线图"></svg>
+<input type="range" min="30" max="79" value="41" id="frame" aria-label="帧号"><output id="read"></output>
+<p>右脚在源片第 41–47 帧下降约 15.62 mm。此时骨盆没有同步下降相近幅度。规则将其列为疑似独立踏空。修复后，该段没有再次触发此规则。06 版已经改善该问题。07 版增加了定位、比较和审查能力。</p>
+<aside class="warn">核心支撑窗与整个支撑窗不同。第 29.75–79.75 帧的核心窗内，右鞋底约为 0.70 mm。扩展到第 27–81 帧时，过渡边界仍会出现滑移或离地提示。左脚另有复核项。投手丘高度未知时，世界零面下的数值不能直接解释为穿地。</aside>
+<a href="file:///E:/work/BBK/fit_anim/fix_07_anim_02_regression/P686613_R_throw_2_fit.fbx">查看修复 FBX</a>　<a href="file:///E:/work/BBK/fit_anim/fix_07_anim_02_regression/qa/P686613_R_throw_2_fit/quality.json">查看该动作质量记录</a></section>
+<section id="current"><h2>03　原求解器已经使用哪些证据</h2>
+<table><thead><tr><th>问题</th><th>测量与限制</th><th>局限</th></tr></thead><tbody>
+<tr><td>抖动</td><td>按实际秒数连续差分三次，计算左右膝世界轨迹和相对髋轨迹的三阶导数模长。P95 上限为 1.05 × 基准 + 0.5，峰值上限为 1.08 × 基准 + 2，单位 m/s³。回读前给基准加 0.02 的数值容差。</td><td>若原片已有持续抖动，允许范围也会偏高。挥击、落地、急停都可能有合理的大峰值。</td></tr>
+<tr><td>支撑与滑移</td><td>使用参考蒙皮生成脚底代理。逐时间间隔选两端平均最低的同一材料点，求 XZ 速度。初筛高度低于 55 mm、水平速度低于 0.62 m/s、垂直速度低于 0.37 m/s。再检查持续时间与局部速度分位数。原窗按每帧 4 个采样间隔复核。RMS 超过 0.05 m/s 提示。</td><td>检测窗口与合格门槛不同。脚趾滚动时踝关节可以移动。滑垒、移动平台和自主滑行需要语义标注。</td></tr>
+<tr><td>悬空、踏空</td><td>支撑窗内离地中位值超过 10 mm 或最大值超过 25 mm 时提示。单脚支撑时另一脚抬起，程序追溯换重时段。核心锁定段校验滑移与最大抬高。</td><td>长期悬空与突然下落的视觉错误不同。新规则另外检查单脚相位至少 0.12 秒时，0.20 秒以内下落超过 12 mm 且骨盆同步位移小于下落量的 55%。</td></tr>
+<tr><td>腾空与低姿势</td><td>最低鞋底超过 35 mm 并持续至少 75 ms，峰值达到 80 mm，再检查骨盆弧线或截断动作的高度变化。低速膝盖和小腿接近地面时单独保护。</td><td>无接触标签时，护膝承重、跪地、翻滚和腾空可能混淆。鞋底与膝关节几何不等同于压力传感器。</td></tr>
+<tr><td>翻转与过伸</td><td>大腿根到脚踝的弦定义主轴。把膝偏移投影到垂直于弦的平面，再沿新弦运送。接近伸直时继承附近可测平面。双腿保留最多 4 mm 的原有伸展余量。回读核对极向量、方向与骨长。</td><td>源片本身完全伸直时缺少可靠极向量。应同时报告无效时段和有观测的突转。</td></tr>
+</tbody></table>
+<aside>以匀速滑动 0.20 m/s 的脚为例。加速度和三阶导数都可为零。悬在地面上 40 mm 的静止脚甚至连速度都为零。二者都说明单靠曲线平滑度无法确认接触是否正确。</aside></section><section id="body"><h2>04　按相位建立正态参考，再判断全身姿势</h2>
+<h3>统计层 · 同一动作内的稳健正态近似</h3>
+<p>把动作分为未知、左支撑、右支撑、双支撑、腾空和低位支撑。用原片的骨盆世界轨迹以及其余 15 个主关节的骨盆相对轨迹。每个通道计算 x = log(1 + ‖jerk‖)。中心用中位数，尺度用 max(0.25, 1.4826 × MAD)。MAD 为相对中位数的绝对偏差中位数。</p>
+<p>标准化偏差 z = (x − 中心) / 尺度。每个相位少于 16 帧时回退到整段源片。整片少于 16 帧时不计算统计异常。对输出沿用源片分布，避免生成的错误抬高自己的阈值。</p>
+<p>只有 z 大于 3.5、相邻速度夹角余弦小于 −0.45、相对邻帧中点偏离超过 2.5 mm，并且出现局部孤立或连续折返，才提示轨迹异常。多关节同步发力可以减少孤立误判。单帧击球仍需人工复核。</p>
+<aside class="warn">z 值是相对偏离量，不代表故障概率。时序样本存在自相关，正态近似也可能不成立。代表不同投球阶段的数据不能机械地合并为一个全库正态分布。高斯卷积负责曲线平滑，正态参考负责发现偏离，两者作用不同。</aside>
+<h3>姿势层 · 四肢共享骨盆的 IK 检查</h3>
+<p>对左右大臂–肘–腕、髋–膝–踝分别计算两段可达距离、屈曲角和弯曲平面。足底支撑时估计落地所需的踝位置。手随身体平移，只有距零面小于 55 mm 且速度小于 0.15 m/s 的非腾空手才提供软锚点。</p>
+<p>给定各端点的超伸方向，使用三轮阻尼最小二乘估计共同骨盆平移。头部任务限制上身偏移。支撑腿、摆动腿和自由手使用不同权重。所需修正超过 15 mm 时提示可达性冲突。额外测量脊柱、颈头、腕肩骨盆、踝髋颈、头髋踝和足膝十项组合角的变化。</p>
+<p>这一步只求共享平移的三项自由度，用于判断与排序。实际写入仍由骨盆和双腿 IK 完成，保留上身局部动画。它不能替代肩、肘、腕、手指和道具全部参与的全自由度角色控制器。</p></section>
+<section id="sim"><h2>05　物理层 · 短时质心前向模拟</h2>
+<p>用头、躯干和四肢的分段质量近似全身质心。躯干取 50%，头部 8%，每条腿 16%，每条手臂 5%。分配是工程假设，未读取每个角色的真实惯性参数。</p>
+<ol><li>对质心做约 25 ms 高斯平滑。选同一支撑相位中约 115 ms 的时间窗，至少 90 ms。未知相位、低位承重和过短区间不打分。</li>
+<li>腾空时只作用重力，按 p₁ = p₀ + v₀Δt + ½gΔt² 预测位置。静止悬在空中即使轨迹很平滑，也会产生明显残差。</li>
+<li>支撑时根据目标位移反算所需平均地面反力。法向力只能向上，最大为 4 倍体重。水平力受摩擦系数 0.75 限制。</li>
+<li>将理想压力中心约束到两只支撑足中心之间的胶囊区域。单脚时退化为半径 75 mm 的圆。用约束后的力积分，和实际质心比较。</li>
+<li>预测位置偏差超过 35 mm 时，记录可疑帧段和最大偏差。预测用到了目标端点，度量的是简化物理条件下的可实现残差。</li></ol>
+<p>模型缺少刚体转动惯量、肌肉、关节力矩、变形鞋底、投手丘和外物碰撞。手撑、滑垒、接球和外力碰撞需要场景信息。没有运行 Isaac Gym、MuJoCo、PHC+ 或学习式肌肉控制器。不能把这里的残差解释为真实压力或跟踪成功率。</p></section>
+<section id="solver"><h2>06　哪些指标会改变动画</h2>
+<p>单脚换重先生成三次和五次两种过渡。三次曲线使用 3u² − 2u³。五次曲线使用 6u⁵ − 15u⁴ + 10u³，两个端点的一阶、二阶导数都为零。每种过渡比较六种骨盆与另一条腿的跟随比例。五次曲线中段可能更急，因此仍需检查整体运动。</p>
+<table><tr><th>层级</th><th>作用</th></tr>
+<tr><td>硬限制</td><td>先拒绝新增的支撑窗滑移、不可达末端、侵入受保护区间及膝部连续性超限。后续候选的最差窗不得超过首个可行三次方案的基准。缺少可行三次方案时，用换重前最差窗作为上限。</td></tr>
+<tr><td>软排序</td><td>在可行方案中最小化加权和。姿势与轨迹保真 25%，共享 IK 20%，质心模拟 25%，重心过渡 15%，统计折返 15%。没有物理样本时该项没有区分力。权重未经人工盲测学习。</td></tr>
+<tr><td>归一化</td><td>保真项由头、双手、骨盆平均位移除以 50 mm，加组合角平均偏差除以 10°。IK 和模拟分别用 P95 除以 10 mm、20 mm。过渡用骨盆修正加速度 P95 除以 5 m/s²。折返按活动帧归一化。</td></tr>
+<tr><td>写回校验</td><td>将首选方案写入临时 FBX 并重新采样。若首选未通过 SDK 检查，重新打开输入并尝试一次基准方案。仍失败则保留前一个可用阶段。原有超限回退与输出机制继续生效。</td></tr>
+<tr><td>只提示</td><td>对所有可评估的成片重测。折返、肢体屈曲大于 168°、可测极向量相邻帧变化大于 75°、踏空和物理残差都是复核线索。单独的风险提示不直接改写动作。</td></tr></table>
+<p>在 <code>全身评估.csv</code> 按源动画筛选，再比较源与输出。编号从 0 起算，结束帧包含在内。滑移记录整窗 RMS，重点帧是速度最高的间隔起点。其他事件给出具体测量值和重点帧。报告中的“源”已经使用本次求解发现的接触区间。</p>
+<p>每条 <code>quality.json</code> 中的 <code>candidates[0].quality.plausibility</code> 保存同相位源与最终指标。<code>single_support.plan.alternatives</code> 保存可行候选及分项。根目录的 <code>校验提示.csv</code> 包含回退及其他限制。</p></section>
+<section id="paper"><h2>07　论文、实现与适用边界</h2>
+<ul><li><a href="https://arxiv.org/abs/2610.03691">FlowHMR，2026</a> · <a href="https://github.com/flowhmr/flowhmr">官方仓库</a> · <a href="https://github.com/flowhmr/flowhmr/blob/main/docs/training.md">训练说明</a>。通过流匹配产生候选，GRPO 后训练同时考虑视频一致性与物理跟踪。官方仓库列出 Wild-4K 上基础模型 78.79%、后训练模型 82.47%。本地只借鉴双目标选择思路，未加载权重或训练策略。</li>
+<li><a href="https://openaccess.thecvf.com/content/CVPR2026/html/Hori_Ground_Reaction_Inertial_Poser_Physics-based_Human_Motion_Capture_from_Sparse_CVPR_2026_paper.html">GRIP，CVPR 2026</a>。融合惯性与鞋垫压力，基于预测和模拟之间的残差控制。纯 FBX 缺少压力观测。</li>
+<li><a href="https://openaccess.thecvf.com/content/CVPR2026/html/Xing_InterPhys_Physics-aware_Human_Motion_Synthesis_in_a_Dynamic_Scene_CVPR_2026_paper.html">InterPhys，CVPR 2026</a>。研究动态场景、外力和力矩平衡。说明携带物体或接触道具时需要扩展力模型。</li>
+<li><a href="https://openaccess.thecvf.com/content/CVPR2024/html/Zhang_PhysPT_Physics-aware_Pretrained_Transformer_for_Estimating_Human_Dynamics_from_Monocular_CVPR_2024_paper.html">PhysPT，CVPR 2024</a>。把人体动力学、接触力和运动学估计结合。这里没有从视频预测力。</li>
+<li><a href="https://arxiv.org/abs/2305.06456">PHC，2023</a>。用模拟角色跟踪参考运动。可用于将来的独立控制器跟踪验证。</li>
+<li><a href="https://geometry.stanford.edu/projects/humor/">HuMoR，ICCV 2021</a>。学习姿势过渡分布并预测地面接触。本地正态近似仅是单片统计基线，不能等同于学习式先验。</li></ul>
+<p><a href="rig_v2/native_plausibility.py">全身评估代码</a>　<a href="rig_v2/native_stance.py">换重候选与 IK</a>　<a href="rig_v2/native_stable.py">原骨架修复与回读</a>　<a href="tests/compare_native_phases.py">同相位对比脚本</a></p>
+<small>本页不依赖网络脚本。论文链接需联网访问。所有风险阈值均为当前工程参数，未经过临床或独立标注集校准。</small></section></main><script>
+const series=[[-11.099,-11.41,-11.381,-11.14,-10.79,-10.473,-10.303,-10.427,-10.779,-11.247,-11.947,-11.46,-9.515,-9.756,-14.73,-21.329,-26.186,-27.078,-28.076,-30.293,-32.06,-32.79,-35.044,-38.091,-40.947,-43.292,-45.34,-46.67,-47.574,-48.429,-49.384,-49.883,-50.826,-51.991,-51.981,-52.164,-50.128,-48.427,-44.552,-39.167,-32.532,-24.99,-16.7,-7.25,2.114,12.741,23.652,32.528,37.065,37.784],[0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7,0.7]]
+const plot=document.querySelector('#plot'), frame=document.querySelector('#frame'),read=document.querySelector('#read')
+const X=i=>55+865*i/49,Y=v=>20+(40-v)*2
+function add(tag,attrs,txt){let el=document.createElementNS('http://www.w3.org/2000/svg',tag)
+for(let k in attrs)el.setAttribute(k,attrs[k])
+if(txt!==undefined)el.textContent=txt
+plot.appendChild(el)
+return el}
+add('rect',{x:X(11),y:20,width:X(17)-X(11),height:200,fill:'#fff2d6'})
+for(let i=-60;i<=40;i+=20){
+add('line',{x1:55,x2:920,y1:Y(i),y2:Y(i),stroke:i===0?'#9cabb7':'#dee8ed'})
+add('text',{x:43,y:Y(i)+5,'text-anchor':'end',fill:'#526c7a','font-size':14},i)}
+for(let i of [0,5,10,15,20,25,30,35,40,45,49])add('text',{x:X(i),y:244,'text-anchor':'middle',fill:'#526c7a','font-size':14},i+30)
+let dots=series.map((s,k)=>{
+let color=['#c25f14','#087665'][k]
+add('polyline',{points:s.map((v,i)=>X(i)+','+Y(v)).join(' '),fill:'none',stroke:color,'stroke-width':3})
+return add('circle',{r:5,fill:color})})
+const focusLine=add('line',{y1:20,y2:220,stroke:'#45647b','stroke-dasharray':'4 4'})
+function update(){let i=+frame.value-30
+for(let k of ['x1','x2'])focusLine.setAttribute(k,X(i))
+dots.forEach((d,k)=>{d.setAttribute('cx',X(i));d.setAttribute('cy',Y(series[k][i]))})
+read.textContent='第 '+frame.value+' 帧　源 '+series[0][i].toFixed(2)+' mm　07 版 '+series[1][i].toFixed(2)+' mm'}
+frame.addEventListener('input',update)
+update()
+</script></body></html>

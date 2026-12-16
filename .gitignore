@@ -1,0 +1,19 @@
+# Python / local testing
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+.coverage
+# Build outputs and generated analysis
+/dist/
+/build/
+/desktop/node_modules/
+/desktop/dist/
+/desktop/src-tauri/target/
+/desktop/src-tauri/resources/engine/
+/graphify-out/
+/.ua/
+/research/.probe
+/research/.write-test
+# Keep authored FBX fixtures, model definitions and test manifests visible.

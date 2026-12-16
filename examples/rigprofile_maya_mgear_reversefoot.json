@@ -1,0 +1,117 @@
+{
+  "profile_id": "maya.mgear.biped_reversefoot@1.0.0",
+  "version": "1.0.0",
+  "skeleton_profile_ref": "char.mgear_biped.cst1@1.0.0",
+  "created_utc": "2026-11-12T00:00:00Z",
+  "author": "motion-bridge",
+  "target_dcc": "maya",
+  "dcc_version_range": "2022-2026",
+  "target_rig": {
+    "name": "mgear_biped",
+    "rig_type": "fk_ik_switch",
+    "root_node": "rig_grp",
+    "namespace": "charA",
+    "unit_scale_to_m": 0.01,
+    "bone_orientation": {
+      "bone_axis": "X",
+      "up_axis": "Y",
+      "roll_reference": "auto",
+      "note": "Maya 默认 cm；jointOrient 因绑定而异，必须用 rest 矩阵求相对旋转，不能直接拷局部四元数。"
+    },
+    "rest_pose_hash": "TBD_AFTER_CALIBRATION",
+    "finger_support": false,
+    "face_support": false
+  },
+  "skeleton_template_id": "CST-1.0",
+  "joint_map": [
+    { "cst_joint": "motion_root", "target": { "node": "root_C0_ctl", "attribute": "translate", "channel": "translation", "space": "world", "role": "driver", "confidence": 0.5 } },
+    { "cst_joint": "Hips", "target": { "node": "spine_C0_ik_ctl", "attribute": "translate", "channel": "both", "space": "world", "role": "deform", "confidence": 0.4, "fallback": "spine_C0_fk0_ctl" } },
+    { "cst_joint": "Spine1", "target": { "node": "spine_C0_fk0_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "Spine2", "target": { "node": "spine_C0_fk1_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "Spine3", "target": { "node": "spine_C0_fk2_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "Neck", "target": { "node": "neck_C0_fk0_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "Head", "target": { "node": "neck_C0_head_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.4 } },
+    { "cst_joint": "Clavicle_L", "target": { "node": "shoulder_L0_fk0_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.4 } },
+    { "cst_joint": "UpperArm_L", "target": { "node": "arm_L0_fk0_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "LowerArm_L", "target": { "node": "arm_L0_fk1_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "Hand_L", "target": { "node": "arm_L0_fk2_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "Clavicle_R", "target": { "node": "shoulder_R0_fk0_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.4 } },
+    { "cst_joint": "UpperArm_R", "target": { "node": "arm_R0_fk0_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "LowerArm_R", "target": { "node": "arm_R0_fk1_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "Hand_R", "target": { "node": "arm_R0_fk2_ctl", "attribute": "rotate", "role": "deform", "confidence": 0.5 } },
+    { "cst_joint": "Thigh_L", "target": { "node": "leg_L0_ik_ctl", "attribute": "rotate", "channel": "both", "space": "world", "role": "ik_target", "confidence": 0.4, "fallback": "leg_L0_fk0_ctl" } },
+    { "cst_joint": "Calf_L", "target": { "node": "leg_L0_knee_ctl", "attribute": "rotate", "role": "pole_vector", "confidence": 0.4 } },
+    { "cst_joint": "Foot_L", "target": { "node": "foot_L0_ik_ctl", "attribute": "translate", "channel": "both", "space": "world", "role": "ik_target", "confidence": 0.4, "fallback": "foot_L0_roll_ctl" } },
+    { "cst_joint": "Ball_L", "target": { "node": "foot_L0_roll_ctl", "attribute": "rotate", "role": "custom_prop", "confidence": 0.4 } },
+    { "cst_joint": "Thigh_R", "target": { "node": "leg_R0_ik_ctl", "attribute": "rotate", "channel": "both", "space": "world", "role": "ik_target", "confidence": 0.4, "fallback": "leg_R0_fk0_ctl" } },
+    { "cst_joint": "Calf_R", "target": { "node": "leg_R0_knee_ctl", "attribute": "rotate", "role": "pole_vector", "confidence": 0.4 } },
+    { "cst_joint": "Foot_R", "target": { "node": "foot_R0_ik_ctl", "attribute": "translate", "channel": "both", "space": "world", "role": "ik_target", "confidence": 0.4, "fallback": "foot_R0_roll_ctl" } },
+    { "cst_joint": "Ball_R", "target": { "node": "foot_R0_roll_ctl", "attribute": "rotate", "role": "custom_prop", "confidence": 0.4 } }
+  ],
+  "chain_resampling": [
+    {
+      "cst_chain": ["Spine1", "Spine2", "Spine3"],
+      "target_chain": ["spine_C0_fk0_ctl", "spine_C0_fk1_ctl", "spine_C0_fk2_ctl", "spine_C0_fk3_ctl"],
+      "method": "length_parameterized"
+    }
+  ],
+  "foot_control": {
+    "mode": "reverse_foot",
+    "pivot_order": ["heel", "ball", "toe"],
+    "controls": {
+      "ankle": "foot_L0_ik_ctl",
+      "heel": "foot_L0_roll_ctl",
+      "ball": "foot_L0_bk_ctl",
+      "toe": "foot_L0_roll_ctl",
+      "knee_pole": "leg_L0_knee_ctl"
+    },
+    "roll_attributes": [
+      { "name": "roll", "pivot": "heel", "range_deg": [-20, 60], "affects": ["foot_L0_roll_ctl"] },
+      { "name": "bank", "pivot": "ball", "range_deg": [-30, 30], "affects": ["foot_L0_roll_ctl"] }
+    ],
+    "inversion": {
+      "method": "reverse_chain",
+      "apply_on": "bake",
+      "notes": "mGear 用 leg_2jnt/leg_3jnt + foot_bk 组件实现脚掌滚动；控制名为 <part>_<side><index>_<type>_ctl，前缀随绑定变化。IK/FK 匹配时会重置 foot roll（社区已知问题），回写时必须先写 roll 再匹配 IK 位置。"
+    },
+    "synthesized": ["Heel_L", "Heel_R", "Toe_L", "Toe_R"],
+    "foot_bone_direction": "ankle→toe"
+  },
+  "layer": {
+    "name": "MB_retarget_{source}",
+    "blend_mode": "additive",
+    "default_weight": 1.0,
+    "weight_attribute": "MB_layer_weight",
+    "color": "CC8800",
+    "group_by": "chain",
+    "style_param_slots": [
+      { "param_id": "energy", "attribute": "MB_energy", "min": -1, "max": 1, "default": 0 },
+      { "param_id": "snappiness", "attribute": "MB_snappiness", "min": -1, "max": 1, "default": 0 },
+      { "param_id": "impact", "attribute": "MB_impact", "min": -1, "max": 1, "default": 0 },
+      { "param_id": "morph_weight", "attribute": "MB_morph_weight", "min": 0, "max": 1, "default": 0.85 }
+    ]
+  },
+  "dcc_specific": {
+    "maya": {
+      "anim_layer": "MB_retarget",
+      "anim_layer_override": false,
+      "bake": { "start": 1, "end": 240, "step": 1, "minimize_rotation": true },
+      "namespace_policy": "strip",
+      "reference_edit": true
+    },
+    "verify_required": true,
+    "control_names_to_verify": [
+      "root_C0_ctl", "spine_C0_ik_ctl", "spine_C0_fk0_ctl", "spine_C0_fk1_ctl",
+      "spine_C0_fk2_ctl", "spine_C0_fk3_ctl", "neck_C0_fk0_ctl", "neck_C0_head_ctl",
+      "arm_L0_fk0_ctl", "arm_L0_fk1_ctl", "arm_L0_fk2_ctl", "leg_L0_ik_ctl",
+      "leg_L0_knee_ctl", "foot_L0_ik_ctl", "foot_L0_roll_ctl", "foot_L0_bk_ctl"
+    ],
+    "notes": "mGear 控制器命名取决于组件前缀与编号；先用 examples/tools/discover_maya_rig.py 枚举，再回填。层必须先把属性加入 animLayer，否则 setKeyframe(animLayer=...) 被静默忽略。"
+  },
+  "validation": {
+    "expected_joint_count": 30,
+    "rest_pose_check": true,
+    "tolerance_deg": 0.5,
+    "known_issues": ["控制名需枚举", "IK/FK 匹配会重置 foot roll", "Maya 场景单位为 cm，位移通道需 ×100"]
+  }
+}

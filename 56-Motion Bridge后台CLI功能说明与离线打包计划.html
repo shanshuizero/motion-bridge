@@ -1,0 +1,151 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motion Bridge 后台 CLI 功能说明与离线打包计划</title><style>
+:root{color-scheme:light;font:16px/1.7 "Microsoft YaHei",system-ui,sans-serif;color:#172c35;background:#f4f6f4}*{box-sizing:border-box}body{margin:0}main{max-width:1100px;margin:auto;padding:32px clamp(14px,3vw,46px) 90px;background:white}header{border-bottom:3px solid #17636b}h1,h2,h3{line-height:1.35}h1{font-size:clamp(27px,4vw,40px)}h2{font-size:25px;margin:2em 0 .55em;color:#153c47}h3{font-size:19px;margin-top:1.4em}p{margin:.8em 0}nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:5px 18px;padding:14px 0}a{color:#005e78;text-underline-offset:3px}a:hover{text-decoration-thickness:2px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.94rem}th,td{vertical-align:top;text-align:left;padding:10px 12px;border-bottom:1px solid #d5dfe2}th{background:#e6efed;color:#163c45}td:first-child{min-width:145px;font-weight:600}td{overflow-wrap:anywhere}pre{padding:15px 18px;background:#142d39;color:#f1f5f3;overflow:auto;line-height:1.55;border-radius:5px}code{font: .91em/1.55 Consolas,monospace}p code,td code{background:#eef3f1}.refs{font-size:14px}section{scroll-margin-top:1em}@media print{main{max-width:none;padding:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:black;background:#eee}nav{display:none}tr{break-inside:avoid}h2,h3{break-after:avoid}}</style></head><body><main><header><h1>Motion Bridge 后台 CLI 功能说明与离线打包计划</h1><p>2026 年 12 月 8 日 · Windows 11 x64 · 面向管线开发、技术动画与部署人员</p><p>从一个源 FBX 开始，可以直接修复原骨架，也可以先生成统一骨架动画，再向角色骨架或控制器传递动作。本手册提供当前可执行命令、已验证的内部核心包、工程扩展边界和正式发布计划。</p></header><nav aria-label="目录"><a href="#start">一、拿到包后如何运行</a><a href="#features">二、后台功能与实现边界</a><a href="#retarget">三、将动画库转到统一骨架</a><a href="#repair">四、只修复源骨架与处理待复核</a><a href="#tools">五、其他命令与工程工具</a><a href="#service">六、通过本地服务驱动完整工作流</a><a href="#dcc">七、宿主写回与离线规划</a><a href="#layout">八、包的组成与依赖</a><a href="#build">九、复现打包与版本封存</a><a href="#plan">十、正式 CLI 产品化计划与验收</a><a href="#evidence">十一、实测结果与适用范围</a></nav><section id="start"><h2>一、拿到包后如何运行</h2><p>首选交付形态是 <strong>Windows x64 目录式 ZIP、私有 CPython、可直接启动的模块</strong>。单机任务使用一次性进程。需要任务状态、取消、档案复用或 DCC 配对时，再启动本地服务。两个入口共用同一套求解代码。运行核心命令无需安装桌面工作台、Rust、Node、GPU、在线大模型或 DCC。</p><p class="refs"><a href="../work/motion-bridge-toolchain/MotionBridge-CLI-win-x64-internal-20261208.zip">下载本机内部验证 ZIP</a></p><p>下列命令适用于 Windows PowerShell。先检查文件摘要，再解压到新目录。文中 $ws 是本机样例库的位置，将输入换成自己的绝对路径即可。mb.cmd 把工作目录切换到 engine，因此命令行中的外部输入、模型和输出都使用绝对路径。</p><pre><code>$ws = 'E:\MotionBridgeWorkspace'
+$zip = Join-Path $ws 'work\motion-bridge-toolchain\MotionBridge-CLI-win-x64-internal-20261208.zip'
+$dst = Join-Path $env:LOCALAPPDATA 'MotionBridgeCLI\20261208'
+$expected = '24DC5784F3E5978E51EA85987E83E8F385465A3437E5A3C8625D1C466B2D6D12'
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw '压缩包摘要不匹配' }
+if (Test-Path -LiteralPath $dst) { throw '请使用新的解压目录，或直接使用已核验的版本' }
+Expand-Archive -LiteralPath $zip -DestinationPath $dst -ErrorAction Stop
+$mb = Join-Path $dst 'mb.cmd'
+$out = Join-Path $env:LOCALAPPDATA ('MotionBridgeJobs\' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $out -Force | Out-Null
+$env:MB_STANDARD_STORE = Join-Path $out 'standards'
+&amp; $mb product.batch --help
+&amp; $mb product.native_repair --help
+&amp; $mb product.service --help</code></pre><p>后台自动化可以直接启动 engine\python\python.exe，设置工作目录为 engine，并传入 <code>-E -s -B -m 模块名 参数</code>。-E 忽略 PYTHON* 环境变量，-s 排除用户 site-packages，-B 避免在包内写字节码。中文日志管线需要统一编码时，可在直接调用解释器时额外使用 <code>-X utf8</code>。JSON 文件按 UTF-8 读取。</p><p>开发机可以从 motion-bridge 源码目录运行 <code>py -3.10 -m 模块名</code>。该方式使用本机已安装依赖并可能回退到工作区资产。制作批处理应固定解释器、标准和模型版本。</p></section>
+<section id="features"><h2>二、后台功能与实现边界</h2><div class="scroll"><table><thead><tr><th>能力与入口</th><th>输入、核心处理</th><th>输出与适用范围</th></tr></thead><tbody><tr><td>输入扫描与映射<br><code>inspect / profile</code></td><td>FBX SDK 读取 take、参考骨架、根分支、单位和时钟。BVH 需指定 unit_m，可选 z_up。glTF/GLB 可区分 skin，按指定 fps 采样，支持可用的 VRM 人形语义。</td><td>输出根候选、有效 take、语义映射、拓扑指纹和诊断。多分支须选定 root；静态参考可用于校准。</td></tr><tr><td>语义求解与 T-pose 校准</td><td>组合骨名、父子链、相对几何、对称与关节角色排序；区分运动根和骨盆，排查眼睛等面部节点误作头顶。以参考姿态和可观测的运动校准掌足轴。</td><td>profile.json 保存源节点→槽位、参考旋转与确认状态。tpose.json 记录比较。重用时核对指纹、标准版本与校准证据。</td></tr><tr><td>统一标准管理<br><code>standard</code></td><td>当前 base_human_skeleton 标准含 114 个实体关节、31 个标记、46 条链定义、23 个代理网格、18 个控制定义和 4 个 IK 平面。链定义与实际观测特征分别计数。</td><td>open、import、rebase、preview、publish、activate 支持比对、预演、发布和切换。受审版本有定义指纹和双单位参考。builtin 指历史兼容标准。</td></tr><tr><td>轨迹和动作证据</td><td>对齐时钟，测量骨盆相对和世界轨迹、速度、加速度、jerk、屈伸与组合角、膝肘极向量、脚掌前向、掌面、支撑窗与可信度。</td><td>保存 NPZ 和诊断记录。缺趾、指根或关节接近伸直时，可观测方向下降。动势描述和质量指标不等同于自然语言动作分类。</td></tr><tr><td>源动作 → 标准骨架<br><code>solve / product.batch</code></td><td>确认映射后，由相对 FK 旋转、参考轴、目标骨长、肢体 IK 和躯干姿势约束共同求解；按证据处理接触、极向量、掌足朝向和姿势连续性。</td><td>默认 motion_root 固定，pelvis 承接位移；保护挂接和参考标记，缺失通道按规则保留。输出 motion.m.fbx、motion.cm.fbx、take.umf、pose.npz 和 quality.json。</td></tr><tr><td>局部姿势修订<br><code>edit</code></td><td>基于已完成的解算任务，以零基半开区间 [first,last) 应用补丁。FK 支持 local、parent、world 的轴角或四元数；IK 接受肢体末端偏移和极向量偏移，可加边缘过渡。</td><td>生成独立修订，保存 patch.json、受影响通道、区间保护和回读记录。该接口可由脚本驱动。</td></tr><tr><td>标准骨架 → 任意兼容目标 FBX<br><code>target_fbx</code></td><td>输入基础解算、目标 FBX 和已确认目标档案。按目标骨架与原参考姿势解算，核对骨架指纹、蒙皮与 take。</td><td>输出 target.fbx 供单 take 导入；需要保留其他 take 时另有 target.all-takes.fbx。适用于已正确映射的双足目标。</td></tr><tr><td>标准骨架 → DCC 控制器<br><code>target</code></td><td>读取宿主校准的 Rig 档案，核对绑定、控制器、场景、模式和时间。对四肢求 FK、IK、极向量和可用切换轨道。</td><td>离线可生成 bake-plan.json 和 bake-plan.npz。Maya/Blaze、Blender/Rigify、Max/Biped 的实际写入、回读、存场景依赖相应宿主。</td></tr><tr><td>原骨架修复<br><code>native_repair</code></td><td>在源层级诊断滑动、穿地、膝肘抖动、极向量及掌足局部反转。使用可测区间、支撑点、可达域、骨长和参考曲度解算并 SDK 回读。可用同绑定参考鞋底增强检测。</td><td>通过时 repaired.fbx；原样通过、待复核、诊断候选各有记录。支持单独掌面检查、已确认支撑标注、保护区与先前回读。详细策略见第四节。</td></tr><tr><td>CST、UMF 与历史 MetaHuman 管线<br><code>umf / fbxpipe.cli</code></td><td>建立/归一化 Profile，BVH 转换，MetaHuman 标准构建，入库、重定向、蒙皮 FBX 写回、动作编辑和风格统计；旧求解器可选 fk、limb_ik、full_body_ik。</td><td>UMF 查看、验证、导出 BVH；历史流程使用自己的 CST、标准包、映射和资产路径。调用前明确输入和标准，尤其是旧模块的默认路径。</td></tr><tr><td>底层骨架与动作工具<br><code>rig_v2.cli / rig_v2.pipeline</code></td><td>生成参考骨架、代理体和 IK 平面，求解显式 FK/IK 任务；按目录训练排序器、选动作、转换、准备 Blaze 包。</td><td>用于构建参考资产、实验与历史回放。产品入库优先用 product.batch，以保留当前标准版本与发布记录。</td></tr><tr><td>质量评估、曲线与拍屏</td><td>evaluate 分别冻结输入评估 mapping、evidence、target。研究工具比较共同有效帧上的轨迹、侧面链曲线、倾角、极向量、脚锁和平面。视频工具可输出源/目标骨架或蒙皮正侧视。</td><td>输出 evaluation.json、曲线/证据 NPZ、诊断与可选媒体。BBK 四视图、中文清单和归档为项目管线；渲染模块需要额外环境。</td></tr><tr><td>片段衔接与补间<br><code>research.compose_posture_test / compose_inbetweens</code></td><td>在 FF 试验中，根据端点姿势、速度与支撑关系选择或连接同骨架片段，生成过渡姿势并检查接缝。当前补间入口固定 4 个片名和 30 fps。</td><td>历史样例 45 骨、158 帧源动画合成 183 帧，新增 25 帧。属于项目实验；打包成通用工具前应开放片段清单、骨架匹配、帧率和约束策略。</td></tr><tr><td>本地模型与训练<br><code>research.*</code></td><td>包括素材去重与录制分组、接触/保护区标注、人工故障注入、家族留出、图排序、时序模型、模型比较、SOMA 转换与外部数据增益试验。</td><td>推理与训练独立。已随包提供当前映射与连续性 NPZ，以及可复核预测的 ONNX。训练、人体标签与模型晋级依赖标注和独立盲测。</td></tr></tbody></table></div><p class="refs"><a href="product/workflow.py">任务实现</a> · <a href="rig_v2/relative_mapping.py">相对映射</a> · <a href="rig_v2/native_evidence.py">源证据</a> · <a href="product/target.py">目标解算</a> · <a href="../base_joint/base_human_skeleton/rig.json">标准定义</a> · <a href="research/compose_inbetweens.py">FF 实验</a></p></section>
+<section id="retarget"><h2>三、将动画库转到统一骨架</h2><pre><code>$lib = Join-Path $ws 'new_animation_lib'
+# 复现已实测的基准样例。--include 使用相对库目录的路径
+&amp; $mb product.batch $lib &quot;$out\run-stop&quot; --include 'running/run_stop.fbx' --workers 1 --benchmark-suggestions
+Get-Content -Raw -Encoding UTF8 &quot;$out\run-stop\batch.json&quot;
+
+# 制作批次。$profiles 指向已确认档案库的根目录，内部按指纹组织
+$profiles = Join-Path $out 'jobs\profiles'
+&amp; $mb product.batch $lib &quot;$out\production&quot; --profiles $profiles --workers 2
+</code></pre><p>没有已确认 Profile 时，制作批次将相应记录列为 needs_review。使用第六节的 profile 操作建立档案后，用新输出目录复跑。--benchmark-suggestions 仅让符合条件的建议映射参与测试，结果标为 benchmark。--q3 可使用冻结的重点回归清单。默认扫描 *.fbx；BVH、GLB/glTF 用服务的 inspect/solve 或历史 ingest 入口。</p><div class="scroll"><table><thead><tr><th>查什么</th><th>查看哪个文件</th></tr></thead><tbody><tr><td>整批是否有失败或待确认</td><td>batch.json → counts、cases[].state、reason。区分 verified、benchmark、needs_review、no_animation、failed。批处理进程可以正常退出且部分案例失败。</td></tr><tr><td>源文件、take、标准与可复跑性</td><td>每个源文件有独立 case；按 take 编号创建 000 等目录。case.json 有输入内容指纹、标准文件指纹与求解配方。已发布记录可复用；指纹或配方冲突时换目录。映射、模型或配置变化也应使用新批次，避免复用旧结果。</td></tr><tr><td>动画与质量</td><td>motion.m.fbx / motion.cm.fbx 是同一动作的两种单位；quality.json 中分别查看 fit.review_flags、接触指标与 fbx_readback。</td></tr><tr><td>训练与复查所需数据</td><td>take.umf/manifest.json 记录时钟、证据、版本和单位；solver.npz、v2.npz、pose.npz 保存相应数组。世界坐标采用右手米制、Y 向上，标准 +Z 向前、+X 指角色左侧；内部四元数遵循 xyzw。</td></tr></tbody></table></div><p class="refs"><a href="product/batch.py">批处理与恢复逻辑</a> · <a href="fbxpipe/writer_full.py">FBX 写回</a></p></section>
+<section id="repair"><h2>四、只修复源骨架与处理待复核</h2><pre><code>$bbk = 'E:\work\BBK\fit_anim'
+&amp; $mb product.native_repair &quot;$bbk\Anim_02\B110001_R_hit.fbx&quot; &quot;$bbk\Anim_02\B115223_R_hit.fbx&quot; --reference &quot;$bbk\M_CMN_Base.fbx&quot; --ground-y-m 0 --output &quot;$out\repair&quot;
+$rc = $LASTEXITCODE
+Get-ChildItem -LiteralPath &quot;$out\repair&quot; -Recurse -Filter quality.json | ForEach-Object {
+    $q = Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+    [pscustomobject]@{Take=$q.take; Decision=$q.decision; Reason=$q.reason; Frames=$q.frames; FPS=$q.fps}
+}
+</code></pre><p>每个源文件输出到“源名－内容哈希前 12 位”的独立任务目录。同一任务目录已存在时，该入口拒绝覆盖。sources 接受多个文件路径；整库应分批枚举并传入绝对路径，避免超过 Windows 命令行长度。对于未选择的多 take，先指定 --take。--ground-y-m 单位为米，命令中的 0 适用于已知的世界地面；--reference 是匹配的角色参考 FBX。</p><div class="scroll"><table><thead><tr><th>决定 / 选项</th><th>怎样处理</th></tr></thead><tbody><tr><td>repaired / unchanged</td><td>读取 quality.json 和 repaired.fbx。前者含实际修正，后者保留源内容。用 source_sha256、output_sha256、take、帧率及回读记录检查交付。</td></tr><tr><td>review</td><td>记录原因与观测。若阶段已导出，可能有 rule-candidate/review-candidate.fbx；求解提前返回时可只有报告。原生命令在任一条 review 时返回 1。运行异常也可非零，应结合报告判断。</td></tr><tr><td>接触标注、手掌和滑行</td><td>--annotation 指向与源哈希、take 匹配的已确认 JSON，支撑类型有 heel、flat、forefoot。--scope palms 单独检查可测掌面。--allow-sliding 在涉及修复的路径上提示标注保护区；它不能代替“原样发布待审”策略。</td></tr><tr><td>预测和候选</td><td>包含预测包时自动校验 ONNX、归一化文件及 feature_version。模型在 30 Hz 训练时钟预测未来约 100 ms 的手脚相对位移和膝肘角变化，用于诊断。--candidate-model 接受另行提供的模型，在满足条件时生成影子候选；自动采用仍需独立验收。</td></tr><tr><td>BBK 的免锁脚交付</td><td>历史 5,707 条中 4,120 条已修复、17 条原样通过、1,570 条待复核。待复核中有 81 条按用户策略正常输出 _fit.fbx 并保留人工复核状态，含 78 条支撑不足、3 条参考绑定/支撑面待校准。该策略位于 BBK 发布脚本。通用 CLI 产品化时应做成显式、可审计的发布选项；保留原曲线、核对层级时钟并禁止把待审计入通过数。</td></tr></tbody></table></div><p class="refs"><a href="product/native_repair.py">修复入口</a> · <a href="rig_v2/native_cleanup.py">原骨架 FK/IK 与回读</a> · <a href="rig_v2/native_forecast.py">预测实现</a> · <a href="../work/bbk-fit02-library/review_report.py">BBK 复核发布</a> · <a href="file:///E:/work/BBK/fit_anim/fix_anim_02/batch-audit.json">BBK 全库审计</a></p></section>
+<section id="tools"><h2>五、其他命令与工程工具</h2><h3 id="mp4-report">可选扩展：双角度 MP4 与离线审核 HTML</h3>
+<p>将扩展解压到含 <code>mb.cmd</code> 的核心包根目录。扩展含兼容私有 Python 的 Pillow，机器需提供带 libx264 编码器的 FFmpeg 和 ffprobe。</p>
+<pre><code>$addon = Join-Path $ws 'work/motion-bridge-toolchain/MotionBridge-CLI-video-report-win-x64-20261208.zip'
+Expand-Archive -LiteralPath $addon -DestinationPath $dst -Force -ErrorAction Stop
+&amp; $mb product.video_report "$out/run-stop" "$out/run-stop-report"
+if ($LASTEXITCODE -eq 0) { Invoke-Item "$out/run-stop-report/index.html" }</code></pre>
+<p>输入可选含 batch.json 的产品批次目录，或含 preview.json、times.f64 和轨迹数据的单个 solve/edit 结果目录。每个可渲染 take 输出一条独立 MP4、一张首帧图。左右两栏显示正视和侧视，红色表示源骨架，蓝色表示统一骨架。报告使用相对媒体路径，分享时复制整个报告目录。待确认或失败的批次记录保留文字原因。命令使用新输出目录；工具不在 PATH 时加 --ffmpeg 和 --ffprobe 指定绝对路径。此模式渲染求解器轨迹；角色蒙皮验证使用 BBK 四视图或宿主拍屏管线。</p>
+<p class="refs"><a href="../work/motion-bridge-toolchain/MotionBridge-CLI-video-report-win-x64-20261208.zip">视频扩展 ZIP</a> · <a href="../work/motion-bridge-toolchain/video-report-run-stop-20261208/index.html">run_stop 实测报告</a> · <a href="product/video_report.py">命令实现</a></p><div class="scroll"><table><thead><tr><th>入口</th><th>可调用的子命令或方法</th><th>使用条件</th></tr></thead><tbody><tr><td>mb.cmd umf</td><td>cst；profile build/list/show/normalize；convert；info；validate；export-bvh；demo。</td><td>适合旧 UMF 文档及 BVH。旧 demo/profile 默认目录可能相对代码位置；生产任务显式配置输出和 Profile。</td></tr><tr><td>mb.cmd fbxpipe.cli</td><td>cst-info、profile、retarget、retarget-mesh、preview、inspect、build-standard、ingest、analyze、verify-solver、apply、batch。</td><td>按子命令运行 --help。CST / MetaHuman 的外部标准、模型和映射由调用方提供；PNG 预览另需 Pillow。</td></tr><tr><td>mb.cmd rig_v2.cli</td><td>build --out；solve --job --rig --out。</td><td>适合显式 V2 控制任务。build 用该模块的参考定义，生产 retarget 使用当前已发布的标准包。</td></tr><tr><td>mb.cmd rig_v2.pipeline</td><td>train、batch、transfer、prepare-blaze、prepare-batch。</td><td>各子命令需要模型、历史批次或 case。prepare-blaze 生成准备数据；最终动画层在宿主中创建。</td></tr><tr><td>mb.cmd rig_v2.chain_planes</td><td>输入匹配格式的 case 和输出目录，用 --take-index、--first、--last 指定测量范围。</td><td>输出链平面与姿势曲线。涉及渲染的命令另核对依赖。</td></tr><tr><td>源码研究与项目适配</td><td>research.native_repair_corpus / native_recording_overlap → native_labels / native_fault_pairs → native_motion_model / train_native_evidence → native_blind_evaluation / native_release_evaluation。另有 native_graph_model、native_data_ablation、SOMA 和 cohort 工具。</td><td>训练、评估及研究脚本保留在源码；参数以各模块 --help 为准。训练使用独立 PyTorch、ONNX 导出环境。</td></tr><tr><td>FF 拼接与 BBK 交付</td><td>源码中以 python -m research.compose_inbetweens 调用同骨架 FF 样例；BBK 的任务清单、重试、源姿势直出、蒙皮拍屏、去重和审计位于 work/bbk-fit02-library。</td><td>FF 依赖 SciPy 和指定样例。BBK 脚本包含工程路径、绑定和数量断言，迁移前应改成显式适配器。</td></tr></tbody></table></div><pre><code>&amp; $mb fbxpipe.cli retarget-mesh --help
+&amp; $mb fbxpipe.cli inspect --fbx &quot;$ws\new_animation_lib\running\run_stop.fbx&quot;
+&amp; $mb umf export-bvh --help
+&amp; $mb rig_v2.pipeline transfer --help
+
+# 以下使用开发环境，在 motion-bridge 源码目录执行。输出目录须为新目录。
+Set-Location -LiteralPath &quot;$ws\motion-bridge&quot;
+py -3.10 -m research.compose_inbetweens 'E:\work\FF\anim_trak\anim_fbx' &quot;$out\ff-inbetween&quot;</code></pre><p class="refs"><a href="55-Motion%20Bridge%E6%9C%AC%E5%9C%B0%E5%8A%9F%E8%83%BD%E4%B8%8ECLI%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8C.html">底层命令参数总表与历史手册</a> · <a href="umf/cli.py">UMF CLI</a> · <a href="fbxpipe/cli.py">FBX SDK CLI</a> · <a href="54-%E6%BA%90%E9%AA%A8%E6%9E%B6%E4%BF%AE%E5%A4%8D%E4%B8%8E%E6%9C%AC%E5%9C%B0%E8%AE%AD%E7%BB%83.md">训练开发记录</a></p></section>
+<section id="service"><h2>六、通过本地服务驱动完整工作流</h2><p>适用于流水线、DCC 和需要增量编辑的任务。先在终端 A 设置第一节的 $mb、$out，运行下列命令。终端 B 使用相同的 $out 绝对路径和 $ws。连接文件含本次服务令牌，脚本从文件读取。客户端和服务需要访问相同的本地输入与输出路径。</p><pre><code># 终端 A
+&amp; $mb product.service serve --project &quot;$out\jobs&quot; --discovery &quot;$out\connection.json&quot; --port 0</code></pre><pre><code># 终端 B。$out 指向终端 A 创建的任务目录
+$c = Get-Content -Raw -Encoding UTF8 -LiteralPath &quot;$out\connection.json&quot; | ConvertFrom-Json
+$headers = @{ Authorization = 'Bearer ' + $c.token }
+function Invoke-MBJob($action, $inputs) {
+    $json = @{action=$action; inputs=$inputs} | ConvertTo-Json -Depth 70 -Compress
+    $task = Invoke-RestMethod -Method Post -Uri &quot;$($c.url)/jobs&quot; -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json))
+    do {
+        Start-Sleep -Milliseconds 400
+        $s = Invoke-RestMethod -Uri &quot;$($c.url)/jobs/$($task.job)&quot; -Headers $headers
+    } while ($s.state -in 'queued','running')
+    if ($s.state -ne 'done') { throw &quot;$($task.job) $($s.state) $($s.error)&quot; }
+    return $task.job
+}
+function Read-MBResult($id) {
+    Invoke-RestMethod -Uri &quot;$($c.url)/jobs/$id/files/result.json&quot; -Headers $headers
+}
+$source = Join-Path $ws 'new_animation_lib\running\run_stop.fbx'
+$id = Invoke-MBJob 'inspect' @{source=$source}
+$scan = Read-MBResult $id
+$scan.takes
+$scan.profile.mapping
+</code></pre><p>若返回 requires_root，先选 roots 中实际人体分支并用 root 再次 inspect。多 take 应按名称选择。审阅者可将 profile.mapping 转成 JSON，逐个修改源名与槽位，并保存为 reviewed-mapping.json。下例从这份审定文件提交，档案含节点对应关系，文件根对象即映射表。</p><pre><code>$chosenTake = 'Take 001'
+$mapping = Get-Content -Raw -Encoding UTF8 &quot;$out\reviewed-mapping.json&quot; | ConvertFrom-Json
+$pidJob = Invoke-MBJob 'profile' @{source=$source;root=$scan.root;take=$chosenTake;confirm_mapping=$mapping}
+$profile = (Read-MBResult $pidJob).profile
+$base = Invoke-MBJob 'solve' @{source=$source;take=$chosenTake;profile=$profile}
+Get-ChildItem &quot;$out\jobs\$base\result&quot;
+# 下例先从 canonical_slots 获取本标准的实际右手驱动节点
+$solved = Read-MBResult $base
+$joint = $solved.canonical_slots.Hand_R
+if (!$joint) { throw '当前标准未提供右手可编辑节点' }
+$patch = @{mode='fk';joint=$joint;space='local';axis='Z';degrees=4;first=10;last=20;fade=2}
+$rev = Invoke-MBJob 'edit' @{base=$base;patch=$patch}
+</code></pre><div class="scroll"><table><thead><tr><th>任务</th><th>关键输入和读取结果</th></tr></thead><tbody><tr><td>inspect / profile</td><td>source；可选 root、take、saved_profile、suggest_mapping、confirm_mapping、reference_rotations。使用服务时，档案保存在项目 profiles 目录。</td></tr><tr><td>solve / edit</td><td>solve 接受确认后的完整 profile 对象与 take；edit 的 base 传同项目已完成任务 ID。未确认、骨架指纹变化或时钟异常会阻止写入。</td></tr><tr><td>native_repair</td><td>source、ground_y_m、可选 reference、profile、annotation 等。读取 quality.json 的 decision；服务状态 done 仅表示任务完成。</td></tr><tr><td>standard / evaluate</td><td>standard 由 command 区分操作；发布需核对预演、审定人、版本和 generation。evaluate 提供 stage=mapping/evidence/target，所需 manifest 由评估阶段定义。</td></tr><tr><td>target_fbx / target</td><td>target_fbx 接受 base、目标 FBX 路径 source、目标 profile 对象。target 接受 base、rig、mode，可选 switch_frames。生成计划后由宿主应用并回读。</td></tr></tbody></table></div><p>查询进度用 GET /jobs/{id}，取消用 POST /jobs/{id}/cancel，长轮询用 GET /events?after=序号&amp;wait=秒数，请求最长 20 秒。输出在 project/{id}/result；白名单产物也可用 /jobs/{id}/files/{文件名} 读取。后台按任务创建 Python worker，先写 staging，再发布结果；request.json、status.json、worker.log、failure.json 用于定位中断。关闭自启动的服务用带同一令牌的 POST /shutdown。并发较高时由上层限制同时提交数。</p><p class="refs"><a href="product/service.py">任务队列与协议</a> · <a href="product/standards.py">标准版本管理</a> · <a href="product/evaluation.py">独立评估</a></p></section>
+<section id="dcc"><h2>七、宿主写回与离线规划</h2><div class="scroll"><table><thead><tr><th>宿主与适配对象</th><th>离线可准备</th><th>宿主阶段与发布门槛</th></tr></thead><tbody><tr><td>Maya 2025.3.2 / Blaze</td><td>从已校准的绑定档案生成控制器 FK、四肢 IK、极向量、FK/IK 切换和关键帧时钟；输出 expected_cm 等预期轨道。</td><td>在绑定副本的原生动画层应用，核对场景/角色/指纹。检查变形骨骼回读、切换前后姿势、撤销、另存与重开。</td></tr><tr><td>Blender 5.1 / Rigify</td><td>连接器识别规定的 ORG、FK、IK、pole 控制骨与单位变换；当前契约声明 fk、ik、switch。</td><td>在绑定场景经 bpy 写入动作与 NLA，回读依赖图。Rigify 布局或对象变换不匹配需重新校准。</td></tr><tr><td>3ds Max 2024 / Biped</td><td>校准 Biped COM、骨盆、单位、绑定节点并生成目标计划。当前 max_connector 的签名仅开放 fk。</td><td>通过 pymxs 在宿主执行 Biped 层和姿态写入。IK/支撑键及双向切换应独立做夹具验收，再开放对应能力。</td></tr></tbody></table></div><p>纯 CLI 的宿主接入需要继承同一个 MOTION_BRIDGE_APPDATA，或把 --discovery 指向连接器实际读取的 connection.json。现有 connection.launch() 会寻找桌面程序；无桌面部署须预启动服务，并让宿主连接入口复用现有发现文件。核心包含连接器源码；当前样包没有安装插件或创建新的 Maya、Blender、Max 场景。离线目标 FBX 可直接调用 target_fbx。</p><p class="refs"><a href="product/connection.py">宿主通信与发现</a> · <a href="product/maya_connector.py">Maya</a> · <a href="product/blender_connector.py">Blender</a> · <a href="product/max_connector.py">Max</a></p></section>
+<section id="layout"><h2>八、包的组成与依赖</h2><pre><code>解压目录/
+  mb.cmd                          透传模块、参数和退出码
+  engine/
+    python/                       私有 Windows x64 解释器、标准库、.pyd、DLL
+    product/  fbxpipe/  rig_v2/  umf/  schema/
+    product-assets/
+      base_human_skeleton/        rig.json、standard.json、两种单位的当前参考 FBX
+      rig.json、unified_biped_reference*.fbx     历史 builtin 兼容资产
+      joint-ranker-quality-v2.npz、orientation-policy-quality-v2.npz
+      motion-forecast/            chain-dynamics.onnx、归一化 NPZ、模型报告
+      ort-runtime/                配套的 CPU 推理依赖
+用户指定的项目目录/
+  profiles/  standards/  任务ID/  批次或原片修复结果/
+</code></pre><div class="scroll"><table><thead><tr><th>交付层</th><th>依赖、用途与范围</th></tr></thead><tbody><tr><td>核心与本次样包</td><td>Windows x64；私有 CPython 3.10.20、FBX SDK Python 绑定 2020.3.9、NumPy 1.26.4、pygltflib 1.16.5。核心推理和求解可使用 CPU。保持 Python ABI、DLL、运行库架构一致；干净系统对 VC++ 运行库的需求须实机核对。</td></tr><tr><td>预测与规则</td><td>样包含 ONNX Runtime 1.23.2，模型选择 CPUExecutionProvider。505,832 参数预测器按训练时钟抽样，模型卡标记 blind_evaluated=false。映射 NPZ、连续性策略 NPZ、时序预测 ONNX 承担不同任务。</td></tr><tr><td>标准与非 Python 资源</td><td>rig_v2 的 relative-mapping-profiles.json、anatomical_motion_weights.v0_1.json 及 schema 也随目录复制。当前标准定义指纹为 15ef7e56f10ee28fc19522dc1402312a277fb5a1bb0f871a2db16ddc7228e51a。定义指纹和各 FBX 的二进制哈希应分别校验。</td></tr><tr><td>项目与媒体扩展</td><td>四视图验证通常用 Pillow、ModernGL、OpenGL 上下文以及 FFmpeg/ffprobe；部分工具使用 imageio-ffmpeg。真实蒙皮拍屏还需有权使用的角色 mesh 与绑定。FF 补间需 SciPy。按插件单独发包并实测无交互渲染。</td></tr><tr><td>训练 / DCC 扩展</td><td>训练解释器和锁文件独立，历史训练使用 Python 3.12、PyTorch、ONNX 导出等。FBX 采样可在 3.10 生成 NPZ 后供训练环境读取。DCC 适配器使用宿主自己的 Python 和 API。</td></tr><tr><td>数据与授权</td><td>本次 ZIP 内仅有 4 个标准/兼容参考 FBX。动作库、Blaze 角色、BBK 鞋身参考及训练素材按项目从外部路径传入。公开或商业再分发前核对 Autodesk SDK、标准资产、运行库、模型权重和可选媒体编解码组件的适用许可。</td></tr></tbody></table></div><p>选择 ZIP 目录包可以直接复用 service.execute 中的 sys.executable -m product.service worker 以及 Windows 多进程。若改用 PyInstaller 单文件，需要重新设计 worker 入口、原生 DLL 搜索和资源解压路径，并验证磁盘开销。首版采用私有解释器和目录分发更接近已运行的后台。</p><p class="refs"><a href="desktop/stage-resources.ps1">现有桌面资源收集脚本</a> · <a href="rig_v2/standard_asset.py">标准定位</a> · <a href="rig_v2/native_forecast.py">预测模型加载</a></p></section>
+<section id="build"><h2>九、复现打包与版本封存</h2><p>以下构建配方可在本机工作区直接执行。前提是 desktop/src-tauri/resources/engine 已有经过校验的私有 python、ort-runtime 和预测文件。源代码和标准 FBX 从当前工作区取。此次逐文件比较发现桌面暂存中的 product/workflow.py、rig_v2/native_cleanup.py 与源目录不同，因此只整体复制旧 engine 会漏掉更新。</p><pre><code>$Repo = 'E:\MotionBridgeWorkspace\motion-bridge'
+$Bundle = Join-Path $env:TEMP ('MotionBridgeCLI-' + [guid]::NewGuid().ToString('N'))
+$ErrorActionPreference = 'Stop'
+$Repo = (Resolve-Path -LiteralPath $Repo).Path
+$Workspace = Split-Path $Repo
+$Seed = Join-Path $Repo 'desktop\src-tauri\resources\engine'
+if (Test-Path -LiteralPath $Bundle) { throw &quot;请选择全新目录 $Bundle&quot; }
+$Engine = Join-Path $Bundle 'engine'
+$Assets = Join-Path $Engine 'product-assets'
+$Standard = Join-Path $Assets 'base_human_skeleton'
+New-Item -ItemType Directory -Path $Standard -Force | Out-Null
+
+function Copy-Tree($Source, $Destination) {
+    if (!(Test-Path -LiteralPath $Source -PathType Container)) { throw &quot;缺少目录 $Source&quot; }
+    robocopy $Source $Destination /E /XJ /R:1 /W:1 /XD __pycache__ /XF '*.pyc' /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw &quot;复制失败 $Source&quot; }
+}
+foreach ($name in 'product','fbxpipe','rig_v2','umf','schema') {
+    Copy-Tree (Join-Path $Repo $name) (Join-Path $Engine $name)
+}
+Copy-Tree &quot;$Seed\python&quot; &quot;$Engine\python&quot;
+Copy-Tree &quot;$Seed\product-assets\ort-runtime&quot; &quot;$Assets\ort-runtime&quot;
+foreach ($name in 'rig.json','standard.json','base_human_skeleton_tpose.fbx','base_human_skeleton_tpose_maya_cm.fbx') {
+    Copy-Item -LiteralPath &quot;$Workspace\base_joint\base_human_skeleton\$name&quot; -Destination $Standard
+}
+foreach ($name in 'rig.json','unified_biped_reference.fbx','unified_biped_reference_maya_cm.fbx') {
+    Copy-Item -LiteralPath &quot;$Workspace\base_joint\unified_biped_v2\$name&quot; -Destination $Assets
+}
+foreach ($name in 'joint-ranker-quality-v2.npz','orientation-policy-quality-v2.npz') {
+    Copy-Item -LiteralPath &quot;$Workspace\retarget_anims\$name&quot; -Destination $Assets
+}
+$Forecast = New-Item -ItemType Directory -Path &quot;$Assets\motion-forecast&quot;
+foreach ($name in 'chain-dynamics.onnx','feature-normalization.npz','forecast-report.json') {
+    Copy-Item -LiteralPath &quot;$Seed\product-assets\motion-forecast\$name&quot; -Destination $Forecast.FullName
+}
+@'
+@echo off
+setlocal
+pushd &quot;%~dp0engine&quot; || exit /b 2
+&quot;%~dp0engine\python\python.exe&quot; -E -s -B -m %*
+set &quot;rc=%errorlevel%&quot;
+popd
+exit /b %rc%
+'@ | Set-Content -LiteralPath &quot;$Bundle\mb.cmd&quot; -Encoding ascii
+&amp; &quot;$Bundle\mb.cmd&quot; product.native_repair --help
+if ($LASTEXITCODE -ne 0) { throw &quot;私有 Python 启动失败&quot; }
+
+$Zip = $Bundle + '.zip'
+tar.exe -caf $Zip -C $Bundle .
+if ($LASTEXITCODE -ne 0) { throw 'ZIP 归档失败' }
+Get-FileHash -Algorithm SHA256 -LiteralPath $Zip</code></pre><p>构建机没有这些种子目录时，按 desktop/stage-resources.ps1 中的版本检查准备 CPython 和匹配的 FBX wheel。指定 MOTION_BRIDGE_PORTABLE_PYTHON、MOTION_BRIDGE_FORECAST、MOTION_BRIDGE_ORT 可以向桌面暂存目录收集资源。该脚本执行增量复制；正式构建使用新的暂存目录并在压缩前核对完整资产清单。每次构建都记录自己的 ZIP 摘要，归档时间戳等元数据会影响它。</p><h3>发布清单应记录的字段</h3><p>记录 CLI 版本、源码修订或源码文件摘要、Windows 架构、Python ABI、每个 wheel/DLL 的版本与 SHA-256、四个参考 FBX 的 SHA-256、标准定义指纹、模型及归一化文件指纹、功能开关、测试夹具指纹和许可证来源。用相同输入、相同配置重放时同时比较轨迹和时钟；二进制摘要用于确认交付件身份。</p><p>安装采用版本化目录；数据放在用户可写的项目目录。升级时解压到新目录并切换调用路径，复跑固定样例后再切换制作批次。回滚时恢复旧程序路径和同版本标准/模型，旧的结果与人工档案保留独立版本。</p></section>
+<section id="plan"><h2>十、正式 CLI 产品化计划与验收</h2><div class="scroll"><table><thead><tr><th>阶段</th><th>工程交付</th><th>可复跑的验收</th></tr></thead><tbody><tr><td>P0 冻结后台边界</td><td>锁定源码和依赖；区分生产核心、可选媒体、宿主适配和训练。梳理 runtime fallback、硬编码盘符、模型缺失及样例路径。</td><td>在仅可访问包和输入/输出的环境中检查每个 import、资产及 DLL 来源。确认用户站点、工作区、桌面程序均未参与运行。</td></tr><tr><td>P1 可重复构建</td><td>将第九节配方纳入构建脚本；锁定 CPython 和 wheel 来源，生成文件 manifest、许可证清单、SHA-256 和发布日志。资源定位根统一到 engine。</td><td>在全新目录构建两次，比对文件列表与内容摘要。改动模型、标准或 ABI 时可发现不匹配，并给出具体缺件。</td></tr><tr><td>P2 稳定命令契约</td><td>建议在模块启动器之上提供 doctor、inspect、profile、retarget、repair、edit、target-fbx、bake-plan、evaluate、batch、serve 等短命令。统一 --config、绝对路径、--json、退出码及 stderr 日志。</td><td>逐个命令检查帮助、输入契约和错误输出。建议将成功、待人工复核、输入错误和运行错误区分编码，并保留原模块入口。短命令属于下一阶段设计。</td></tr><tr><td>P3 生产批处理</td><td>分离“求解结果”和“交付状态”。支持经授权的免锁脚直出策略、限定源绑定与片段、保留原曲线并列入待人工复核。按输入/标准/模型/参数指纹组织缓存与断点续跑。</td><td>覆盖正常修复、原样通过、无支撑、参考绑定不符、未生成候选、同名源、重复运行、取消、磁盘满。已发布 FBX 逐一核对源映射、路径、哈希及所属 take。</td></tr><tr><td>P4 运动质量与回读</td><td>独立评估语义映射、运动证据与目标姿势；分别保存人工窗、算法窗和真实回读。固定 run_stop、走跑转换、跪地、极向量近伸直、陌生骨架样例。</td><td>检查根/骨盆、左右、骨长、挂接、默认局部轴、脚趾前后、掌面、角度与高阶导数。建议稳定支撑 RMS ≤0.05 m/s，另报滚动/腾空；位置 ≤1 mm、方向 ≤1° 作为规划的写回验收门槛。动作质量和序列化误差分别报告。</td></tr><tr><td>P5 DCC 与扩展</td><td>给连接器增加纯后台发现/启动方式。分别交付 Maya、Blender、Max 宿主包。把媒体和 FF 拼接改成显式参数与独立依赖，训练另发工具链。</td><td>各宿主验证绑定指纹、保存重开、静音和撤销、实际回读和切换；每个平台按已开放的模式准出。媒体核对方向、帧数、帧率、编码与图像清晰度；拼接核对接缝速度及触点。</td></tr><tr><td>P6 干净机离线发布</td><td>Windows 11 x64 虚拟机无 Python、Node、DCC 和工作区，无网络运行核心。记录最低 VC++ 依赖、峰值内存、磁盘占用和长片耗时。完成分发许可核对、签名或受控内部发布。</td><td>覆盖标准用户、只读程序目录、不同盘符、中文及空格路径、多 take、负起点、24/30/30000÷1001 fps、长动作、多进程、服务重启及旧档案迁移。依次验证安装、执行、升级和回滚。</td></tr></tbody></table></div><h3>常见故障与处理</h3><div class="scroll"><table><thead><tr><th>表现</th><th>检查步骤</th></tr></thead><tbody><tr><td>import fbx 失败、DLL load failed</td><td>确认使用包内 python.exe、x64 和 CPython 3.10 ABI；检查包完整性、依赖 DLL 和 MSVC 运行库。系统 Python 3.12/3.14 不能加载 cp310 绑定。</td></tr><tr><td>没有产出 FBX，进程却结束</td><td>先分清入口。product.batch 查 batch.json 与 case.json；native_repair 查 quality.json 的 decision；服务查 status.json 和 result/quality.json。需要根选择、确认映射或人工复核的任务均可能正常结束。</td></tr><tr><td>ONNX 加载失败或没有 forecast.npz</td><td>检查 motion-forecast 三个文件、ort-runtime、模型卡哈希、CPUExecutionProvider 和输入证据是否有可测尺度。记录可选模块启用状态。</td></tr><tr><td>参考骨架或绑定指纹不符</td><td>区分源 Profile、基础标准与目标 Rig。重新选择实际根分支，核对标准版本、场景和目标绑定，再生成控制器计划。</td></tr><tr><td>重复作业、动作有跳帧或无可见位移</td><td>使用新输出目录和正确 take。对照 SDK 采样时刻与写回结果。分别检查固定的 motion_root 和承接移动的 pelvis，检查输入单位与地面高度。</td></tr><tr><td>后台服务无响应或 401</td><td>检查发现文件、PID、所连项目与本次 token。终端和宿主共享发现路径；请求不会从命令行参数自动获得鉴权。</td></tr></tbody></table></div></section>
+<section id="evidence"><h2>十一、实测结果与适用范围</h2><div class="scroll"><table><thead><tr><th>测试</th><th>本次结果</th></tr></thead><tbody><tr><td>归档与迁移</td><td>一次性构建目录 → ZIP → 新目录解压。ZIP 大小 59,854,655 字节，归档 CRC 检查通过；也使用 PowerShell Expand-Archive 解压并独立检查源 FBX。仅使用私有 Python 执行核心命令。</td></tr><tr><td>基础重定向</td><td>product.batch 以 1 个 worker 处理 running/run_stop.fbx，Take 001 共 101 帧，生成米/厘米 FBX。批次返回 benchmark=1。米制 SDK 回读最大位置误差约 0.0261 mm，最大骨段方向误差约 0.000883°。这些值衡量写回一致性。</td></tr><tr><td>原片修复和预测</td><td>B110001_R_hit.fbx 返回 repaired；B115223_R_hit.fbx 返回 review。两条均为 4 帧、30 fps，预测记录各有 16 个有效值。混合批次进程码为 1，两个任务均生成自己的质量记录。</td></tr><tr><td>独立任务服务</td><td>启动临时回环端口，读取发现文件，提交 inspect，轮询到 done，取回 run_stop 的 Take 001 和未确认档案，随后正常关闭服务。未启动桌面程序或 DCC。</td></tr><tr><td>历史项目证据</td><td>BBK 全库审计与 FF 合成记录来自既有制作批次。它们证明对应绑定和素材上的实现，不能替代通用命令或陌生绑定的独立验收。</td></tr><tr><td>本次验证边界</td><td>测试在现有 Windows 开发机完成。干净机、公开再分发、各 DCC 新包写回、训练增益、全库重跑和全部可选格式/媒体通道仍属正式发布验收。</td></tr></tbody></table></div><p>当前核心面向可识别、可校准的双足人形骨架。关节缺失、腕踝只有单轴观测、移动接触面或主动滑行时，系统应保留证据来源与人工复核状态。四足、鸟类、飞龙、蛇形和完整语义风格生成需要独立的骨架角色、链约束、数据和验收集。</p><p class="refs"><a href="desktop/stage-resources.ps1">打包脚本依据</a> · <a href="55-Motion%20Bridge%E6%9C%AC%E5%9C%B0%E5%8A%9F%E8%83%BD%E4%B8%8ECLI%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8C.html">源码 CLI 历史核查</a> · <a href="../base_joint/base_human_skeleton/standard.json">V2 标准资产</a> · <a href="product/batch.py">批次输出协议</a> · <a href="file:///E:/work/FF/anim_trak/motion_bridge_inbetween_test/checks.json">历史 FF 回读</a></p></section></main></body></html>

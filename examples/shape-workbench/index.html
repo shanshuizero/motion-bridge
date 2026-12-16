@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Motion Bridge · 体型工作台</title>
+<style>
+  :root { color-scheme:dark; --page:#0c1017; --panel:#141a25; --line:#263142; --ink:#e9edf8; --muted:#a3aec5; --accent:#a99aff; --cyan:#78e9de; font-family:"Segoe UI","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif }
+  * { box-sizing:border-box }
+  body { margin:0; min-width:320px; background:var(--page); color:var(--ink) }
+  button,select,input { font:inherit }
+  button,select { background:#1a2230; border:1px solid var(--line); color:var(--ink); border-radius:7px; padding:8px 12px }
+  button { cursor:pointer }
+  button:hover,select:hover { background:#222c3d }
+  button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  button[aria-pressed=true] { color:#dfd9ff; border-color:#8070d1; background:#2c2746 }
+  button.primary { font-weight:700; color:#17132c; background:#b7aaff; border-color:#b7aaff }
+  button.primary:hover { background:#c9c0ff }
+  .header { max-width:1650px; margin:auto; padding:24px 34px 20px; display:flex; justify-content:space-between; align-items:center; gap:18px }
+  .brand { display:flex; align-items:center; gap:10px; font-size:13px; font-weight:680; color:var(--muted); letter-spacing:.045em }
+  .brand-mark { display:inline-grid; place-items:center; width:23px; height:23px; background:#2c254c; border-radius:6px; color:var(--accent); font-size:15px }
+  h1 { font-size:clamp(22px,2.7vw,35px); letter-spacing:-.05em; margin:7px 0 0 }
+  h2,h3,p { margin:0 }
+  .header-actions,.button-group,.scene-control,.timeline { display:flex; align-items:center; gap:7px }
+  .header-actions { flex-wrap:wrap; justify-content:flex-end }
+  .workbench { max-width:1650px; margin:auto; padding:0 34px 25px; display:grid; grid-template-columns:minmax(0,1fr) 335px; gap:16px }
+  .scene,.inspector { min-width:0; border:1px solid var(--line); background:var(--panel); border-radius:12px; overflow:hidden }
+  .scene-head,.inspector-head,.timeline { padding:13px 16px; border-bottom:1px solid var(--line) }
+  .scene-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap }
+  .scene-head button,.scene-control button,.tabs button,.side-select button { font-size:13px; padding:6px 10px }
+  .inspector-head { display:flex; justify-content:space-between; align-items:center; gap:8px }
+  .inspector h2 { font-size:15px }
+  .inspector select { max-width:147px; font-size:13px }
+  .viewport { position:relative; height:clamp(455px,65vh,750px); background:radial-gradient(ellipse at 50% 30%,#263144 0%,#171e2c 47%,#0e141d 96%); overflow:hidden }
+  canvas { width:100%; height:100%; display:block; cursor:grab; touch-action:none }
+  canvas:active { cursor:grabbing }
+  .scene-control { position:absolute; left:14px; top:15px; flex-wrap:wrap }
+  .scene-control button { background:#151e2dde }
+  .scene-control button[aria-pressed=true] { background:#30294d }
+  .legend { display:flex; flex-wrap:wrap; gap:8px 14px; position:absolute; left:15px; bottom:14px; pointer-events:none; color:#c9d1e0; font-size:12px }
+  .legend span { display:flex; align-items:center; gap:6px }
+  .legend i { width:8px; height:8px; display:inline-block; border-radius:50%; background:var(--accent) }
+  .legend .partner { background:var(--cyan) }
+  .legend .goal { border:1px solid #e1faff; background:transparent }
+  .scene-message { padding:18px; position:absolute; inset:auto 18px 46px; color:#ffeccd; background:#302719; border:1px solid #625132; border-radius:8px }
+  .timeline { font-size:13px; gap:12px; border-top:1px solid var(--line) }
+  .timeline button { min-width:66px }
+  .timeline input { flex:1; min-width:80px }
+  .timeline output { min-width:50px; text-align:right; color:var(--cyan) }
+  input[type=range] { accent-color:var(--accent); width:100%; margin:5px 0; cursor:ew-resize }
+  .metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1px; background:var(--line) }
+  .metrics div { padding:12px 14px; background:#171e2a }
+  .metrics dt { color:var(--muted); font-size:12px }
+  .metrics dd { margin:5px 0 0; min-height:24px; font-size:19px; font-weight:650; font-variant-numeric:tabular-nums }
+  .metrics .warn { color:#ffbb94 }
+  .tabs,.side-select { display:flex; gap:5px; padding:11px 15px 8px }
+  .tabs button { flex:1 }
+  .side-select { padding-top:5px; align-items:center }
+  .side-select span { color:var(--muted); font-size:12px; margin-right:5px }
+  .sliders { padding:4px 16px 12px }
+  .slider { display:block; padding:8px 0 6px }
+  .slider span { display:flex; justify-content:space-between; align-items:center; gap:7px; font-size:14px }
+  .slider output { color:var(--cyan); font-variant-numeric:tabular-nums; white-space:nowrap }
+  .inspector-note { margin:0 16px 14px; color:var(--muted); font-size:12px; line-height:1.55 }
+  .elbows { display:grid; grid-template-columns:1fr 1fr; gap:8px; border-top:1px solid var(--line); padding:13px 16px; font-size:13px; color:var(--muted) }
+  .elbows output { color:var(--ink); font-variant-numeric:tabular-nums; font-weight:650 }
+  [hidden] { display:none !important }
+  @media(max-width:920px) {
+    .header { padding:19px 16px 15px }
+    .workbench { padding:0 16px 20px; grid-template-columns:minmax(0,1fr) 296px; gap:10px }
+    .viewport { height:500px }
+  }
+  @media(max-width:710px) {
+    .header { align-items:flex-start; flex-direction:column; gap:10px }
+    .header-actions { justify-content:flex-start }
+    .workbench { grid-template-columns:minmax(0,1fr) }
+    .viewport { height:480px }
+    .scene-head { gap:7px; padding:9px 10px }
+    .scene-head button { padding:6px 7px }
+    .metrics div { padding:9px 8px }
+    .metrics dt { font-size:11px }
+    .metrics dd { font-size:16px }
+  }
+  @media(max-width:410px) { .header,.workbench { padding-left:9px;padding-right:9px } .viewport { height:435px } }
+</style>
+</head>
+<body>
+<header class="header">
+  <div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true">◇</span> Motion Bridge</div>
+    <h1>体型工作台</h1>
+  </div>
+  <div class="header-actions">
+    <button id="reset">重置参数</button>
+    <button class="primary" id="export">导出体型 JSON</button>
+  </div>
+</header>
+<main class="workbench">
+  <section class="scene" aria-label="姿势与接触预览">
+    <div class="scene-head">
+      <div class="button-group" aria-label="姿势">
+        <button data-mode="reference" aria-pressed="false">参考姿态</button>
+        <button data-mode="hug" aria-pressed="true">拥抱</button>
+      </div>
+      <div class="button-group" id="comparison" aria-label="腕点求解">
+        <button data-method="adapt" aria-pressed="true">目标适配</button>
+        <button data-method="source" aria-pressed="false">沿用源腕点</button>
+      </div>
+    </div>
+    <div class="viewport" id="viewport">
+      <div class="scene-control" aria-label="视角与显示">
+        <button data-view="oblique" aria-pressed="true">斜视</button>
+        <button data-view="front" aria-pressed="false">正视</button>
+        <button data-view="side" aria-pressed="false">侧视</button>
+        <button id="skeleton" aria-pressed="true">骨架</button>
+        <button id="axes" aria-pressed="true">掌足轴</button>
+      </div>
+      <div class="legend">
+        <span><i></i>角色体型代理</span>
+        <span class="contact-legend"><i class="partner"></i>拥抱对象</span>
+        <span class="contact-legend"><i class="goal"></i>期望腕点</span>
+      </div>
+      <div id="scene-message" class="scene-message" role="status" hidden></div>
+    </div>
+    <div class="timeline" id="timeline">
+      <button id="play" aria-pressed="false">播放</button>
+      <label for="phase">动作进度</label>
+      <input type="range" id="phase" min="0" max="100" value="72">
+      <output id="phase-value" for="phase">72%</output>
+    </div>
+    <dl class="metrics" id="metrics">
+      <div><dt>双腕间距</dt><dd id="hand-separation">—</dd></div>
+      <div><dt>最大腕点残差</dt><dd id="wrist-error">—</dd></div>
+      <div><dt>最大代理穿入</dt><dd id="penetration">—</dd></div>
+    </dl>
+  </section>
+  <aside class="inspector" aria-label="体型与方向参数">
+    <div class="inspector-head">
+      <h2>目标参数</h2>
+      <select id="preset" aria-label="体型预设">
+        <option value="reference">标准段长</option>
+        <option value="broad">宽身 · 短臂</option>
+        <option value="slim">窄身 · 长臂</option>
+        <option value="custom">自定义</option>
+      </select>
+    </div>
+    <div class="tabs" aria-label="参数类别">
+      <button data-panel="shape" aria-pressed="true">体形</button>
+      <button data-panel="length" aria-pressed="false">肢体长度</button>
+      <button data-panel="axis" aria-pressed="false">掌足朝向</button>
+    </div>
+    <div class="side-select" id="side-select" hidden>
+      <span>编辑</span>
+      <button data-side="both" aria-pressed="true">双侧</button>
+      <button data-side="L" aria-pressed="false">左侧</button>
+      <button data-side="R" aria-pressed="false">右侧</button>
+    </div>
+    <div id="sliders" class="sliders"></div>
+    <p class="inspector-note" id="inspector-note"></p>
+    <div class="elbows" id="elbows">
+      <span>左肘内角 <output id="left-elbow">—</output></span>
+      <span>右肘内角 <output id="right-elbow">—</output></span>
+    </div>
+  </aside>
+</main>
+<script src="three.min.js"></script>
+<script src="workbench.js"></script>
+</body>
+</html>

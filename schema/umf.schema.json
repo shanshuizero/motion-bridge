@@ -1,0 +1,328 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/umf/1.0.0/umf.schema.json",
+  "title": "Unified Motion Format (UMF) 1.2 — alias: MotionAsset v1",
+  "description": "统一动作格式：一份『骨架 + 运动 + 接触 + 风格/体型参数 + 溯源 + 质检』的自描述容器。大数组可外置到 .npz/.parquet，此处用 storage 声明；为便于阅读，示例以内联数组表示。",
+  "type": "object",
+  "required": ["umf_version", "id", "timebase", "world", "skeleton", "motion", "provenance"],
+  "additionalProperties": false,
+  "properties": {
+    "umf_version": { "type": "string", "pattern": "^1\\.\\d+\\.\\d+$" },
+    "id": { "type": "string", "format": "uuid" },
+    "created_utc": { "type": "string", "format": "date-time" },
+    "labels": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "业务标签：动作类别、来源数据集、受试者、拍摄设备等"
+    },
+    "timebase": {
+      "type": "object",
+      "required": ["fps", "frame_count"],
+      "additionalProperties": false,
+      "properties": {
+        "fps": { "type": "number", "exclusiveMinimum": 0 },
+        "fps_rational": { "type": "string", "pattern": "^[0-9]+/[0-9]+$", "description": "有理数帧率，如 30000/1001；存在时优先于 fps，避免 29.97 累积漂移" },
+        "frame_count": { "type": "integer", "minimum": 1 },
+        "start_frame": { "type": "integer", "default": 0 },
+        "duration_sec": { "type": "number", "minimum": 0 },
+        "timestamps": { "type": "array", "items": { "type": "number" }, "description": "可选：非均匀采样时提供每帧秒数" },
+        "time_scale": { "type": "number", "default": 1.0, "description": "相对源数据的节奏缩放；1.0 表示原速" }
+      }
+    },
+    "world": {
+      "type": "object",
+      "required": ["up_axis", "forward_axis", "handedness", "unit"],
+      "additionalProperties": false,
+      "properties": {
+        "up_axis": { "enum": ["Y", "Z"] },
+        "forward_axis": { "enum": ["Z", "-Z", "X", "-X", "Y", "-Y"] },
+        "handedness": { "enum": ["right", "left"] },
+        "unit": { "enum": ["m", "cm", "mm"] },
+        "unit_scale_to_m": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 },
+        "gravity": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+      },
+      "description": "写入前必须归一化为：右手系、Y-up、+Z 朝前、米。源数据的原始约定记录在 provenance.source_world。"
+    },
+    "skeleton": {
+      "type": "object",
+      "required": ["template_id", "joints"],
+      "additionalProperties": false,
+      "properties": {
+        "template_id": { "type": "string", "default": "CST-1.0" },
+        "rest_pose": { "type": "string", "default": "T-pose" },
+        "joints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "parent", "rest"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "semantic": { "type": "string", "description": "CST semantic 标签；未知时用 custom:<name>" },
+              "parent": { "type": ["string", "null"], "description": "父关节 name；根为 null" },
+              "side": { "enum": ["left", "right", "center"] },
+              "tier": { "enum": ["core", "std", "full"] },
+              "role": { "enum": ["root", "deform", "tip", "helper"] },
+              "skinning": { "type": "boolean", "default": true, "description": "false = 语义标记点（不参与蒙皮与自由度），如 Toe / Heel / HeadEnd" },
+              "rest": {
+                "type": "object",
+                "required": ["t", "q"],
+                "additionalProperties": false,
+                "properties": {
+                  "t": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                  "q": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "xyzw 单位四元数（见 motion.rotation_encoding）" },
+                  "s": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+                }
+              },
+              "bone_type": { "enum": ["uniform", "nonuniform"], "default": "uniform", "description": "非均匀缩放骨骼在下游重定向前需要先解算为关节位置" },
+              "dof": { "type": "array", "items": { "enum": ["tx", "ty", "tz", "rx", "ry", "rz"] } },
+              "limits": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } },
+              "mirror_of": { "type": ["string", "null"] },
+              "source_name": { "type": ["string", "null"], "description": "源骨架中该关节的原始命名，便于回溯映射" },
+              "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "views": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "v1.1 双视图：native 为唯一权威（源比例，可回写 DCC）；reference 为派生视图（参考人体，供训练/检索/风格分析），必须可重算",
+      "properties": {
+        "authoritative": { "enum": ["native"], "default": "native" },
+        "native": { "$ref": "#/$defs/view" },
+        "reference": { "$ref": "#/$defs/view" }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "required": ["channels"],
+      "additionalProperties": false,
+      "properties": {
+        "storage": { "enum": ["inline", "npz", "parquet", "binary"], "default": "inline" },
+        "paths": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "storage != inline 时，各通道对应的外部文件路径"
+        },
+        "channels": {
+          "type": "object",
+          "required": ["root_translation", "root_rotation", "local_rotation"],
+          "additionalProperties": false,
+          "properties": {
+            "root_translation": {
+              "$ref": "#/$defs/channel",
+              "description": "世界坐标根位移 [T,3]，米；含水平轨迹与竖直起伏（分离保存便于 in-place/世界两类需求）"
+            },
+            "root_rotation": { "$ref": "#/$defs/channel", "description": "世界坐标根朝向 [T,4]" },
+            "local_rotation": { "$ref": "#/$defs/channel", "description": "每关节局部旋转 [T,J,4]" },
+            "local_translation": { "$ref": "#/$defs/channel", "description": "求值后的局部位移 [T,J,3]（一等公民）：纯旋转链可为 0；Biped pelvis、IK 偏移、拉伸骨必须保留" },
+            "local_scale": { "$ref": "#/$defs/channel", "description": "可选：原始采样中的缩放 [T,J,3]" },
+            "valid_mask": { "$ref": "#/$defs/channel", "description": "数据有效性 [T,J]，0/1；缺失或不可信通道不参与求解与训练" },
+            "global_translation": { "$ref": "#/$defs/channel", "description": "可选缓存：每关节世界位置 [T,J,3]，由 FK 派生，可重算，用于 IK/评测" },
+            "confidence": { "$ref": "#/$defs/channel", "description": "可选：逐关节逐帧置信度 [T,J]" }
+          }
+        },
+        "root_motion_mode": { "enum": ["in_place", "world", "world_virtual"], "default": "world" },
+        "root_height_channel": { "enum": ["root_translation", "hips_local", "none"], "default": "root_translation" },
+        "rotation_encoding": { "enum": ["quat_xyzw", "quat_wxyz"], "default": "quat_xyzw", "description": "四元数分量顺序；内部约定 xyzw（与 glTF / FBX SDK / Unity 一致），wxyz 仅作边界兼容" }
+      }
+    },
+    "contacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "joints": { "type": "array", "items": { "type": "string" } },
+        "ground_y": { "type": ["number", "null"] },
+        "thresholds": { "type": "object", "additionalProperties": { "type": "number" } },
+        "binary_frames": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+        "probability": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/channel" },
+          "description": "按关节名保存的接触概率 [T]"
+        },
+        "binary": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/channel" },
+          "description": "阈值化接触标签 [T] 0/1"
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["joint", "start", "end"],
+            "additionalProperties": false,
+            "properties": {
+              "joint": { "type": "string" },
+              "start": { "type": "integer" },
+              "end": { "type": "integer" },
+              "type": { "enum": ["plant", "slide", "toe_off", "strike"] },
+              "position_world": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+            }
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "frame"],
+        "additionalProperties": false,
+        "properties": {
+          "type": { "type": "string", "description": "foot_strike / toe_off / jump_land / turn / clip_marker / style_peak" },
+          "frame": { "type": "integer" },
+          "joint": { "type": "string" },
+          "value": { "type": "number" },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "type": "string", "default": "SPS-12@1.0" },
+        "params": {
+          "type": "object",
+          "additionalProperties": { "type": "number" },
+          "description": "可解释风格参数，归一化到 0..1 或 -1..1；含义见 SPS 规范"
+        },
+        "latent": { "type": "array", "items": { "type": "number" }, "description": "残差风格隐变量（可选，32 维）" },
+        "per_joint_weights": { "type": "object", "additionalProperties": { "type": "number" } },
+        "source": { "enum": ["extracted", "authored", "preset", "mixed", "computed"] },
+        "sps": { "type": "object", "additionalProperties": { "type": "number" } },
+        "per_frame_keys": { "type": "array", "items": { "type": "string" } },
+        "note": { "type": "string" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "preset_id": { "type": "string" }
+      }
+    },
+    "morphology": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "height_m": { "type": "number", "exclusiveMinimum": 0 },
+        "gender": { "type": "string" },
+        "body_type": { "type": "string" },
+        "has_fingers": { "type": "boolean" },
+        "has_toes": { "type": "boolean" },
+        "has_face": { "type": "boolean" },
+        "has_markers": { "type": "boolean" },
+        "measure_source": { "type": "string" },
+        "limb_lengths_m": { "type": "object", "additionalProperties": { "type": ["number", "null"] } },
+        "bone_lengths": { "type": "object", "additionalProperties": { "type": "number" }, "description": "按关节名（到父关节的距离）记录，米" },
+        "ratios": {
+          "type": "object",
+          "additionalProperties": { "type": ["number", "null"] },
+          "description": "leg_ratio / arm_ratio / torso_ratio / shoulder_ratio / head_ratio / foot_ratio"
+        },
+        "shape_model": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model": { "enum": ["smpl", "smplx", "star", "anny", "soma", "custom"] },
+            "betas": { "type": "array", "items": { "type": "number" } },
+            "gender": { "enum": ["male", "female", "neutral"] }
+          }
+        },
+        "applied_adaptation": { "type": "object", "additionalProperties": { "type": "number" }, "description": "本次 retarget 实际施加的体型适配权重" }
+      }
+    },
+    "retarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source_umf_id": { "type": "string" },
+        "target_rig_profile": { "type": "string" },
+        "method": { "enum": ["fk_delta", "world_aim", "aim_ik", "contact_ik", "learned"] },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "ik_weight / contact_weight / proportion_weight / style_weight / root_scale / twist_mode 等"
+        },
+        "stats": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "求解迭代次数、残差、未收敛帧数等"
+        }
+      }
+    },
+    "qc": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frames": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "number", "exclusiveMinimum": 0 },
+        "ok": { "type": "boolean" },
+        "contact_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "foot_slide_mm_per_frame": { "type": "number" },
+        "foot_slide_ratio": { "type": "number", "minimum": 0 },
+        "ground_penetration_mm": { "type": "number" },
+        "joint_limit_violations": { "type": "integer", "minimum": 0 },
+        "jerk_rms": { "type": "number" },
+        "root_drift_m": { "type": "number" },
+        "per_joint_error_deg": { "type": "object", "additionalProperties": { "type": "number" } },
+        "pass": { "type": "boolean" },
+        "report_path": { "type": "string" }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["source_format"],
+      "additionalProperties": false,
+      "properties": {
+        "source_format": { "enum": ["bvh", "fbx", "gltf", "glb", "usd", "c3d", "trc", "amass_npz", "humanml3d", "vmd", "smplx_npz", "umf", "synthetic", "unknown", "blend"] },
+        "source_file": { "type": ["string", "null"] },
+        "source_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "profile_id": { "type": "string" },
+        "profile_fingerprint": { "type": "string" },
+        "source_take": { "type": "string" },
+        "source_start_sec": { "type": "number" },
+        "reference_frame": { "type": ["integer", "null"], "minimum": 0 },
+        "source_uri": { "type": "string" },
+        "source_hash": { "type": "string", "description": "sha256，用于数据去重与可追溯" },
+        "source_world": { "type": "object", "additionalProperties": true, "description": "源数据原始 up/forward/unit/坐标系" },
+        "source_skeleton_hash": { "type": "string" },
+        "mapping_profile_id": { "type": "string" },
+        "parser": { "type": "string" },
+        "pipeline_version": { "type": "string" },
+        "license": { "type": "string" },
+        "derived_from": { "type": "array", "items": { "type": "string" }, "description": "UMF id 链，构成有向无环的溯源图" },
+        "created_utc": { "type": "string", "format": "date-time" }
+      }
+    },
+    "x_extensions": { "type": "object", "additionalProperties": true, "description": "厂商/实验性扩展必须放在此命名空间下，保证向后兼容" }
+  },
+  "$defs": {
+    "view": {
+      "type": "object",
+      "required": ["skeleton_hash"],
+      "additionalProperties": false,
+      "properties": {
+        "skeleton_hash": { "type": "string", "description": "该视图骨架实例（骨长/局部轴）的哈希" },
+        "body_params": { "type": "object", "additionalProperties": { "type": "number" }, "description": "体形参数（reference 视图为 1.70m 中性比例等固定值）" },
+        "payload": { "type": "string", "description": "该视图 payload 路径（如 canonical/motion_reference.npz）" },
+        "derived_from": { "type": "string", "description": "派生来源（view 或 umf id）" },
+        "recipe": { "type": "string", "description": "生成该视图的处理配方 id" },
+        "residual": { "type": "object", "additionalProperties": { "type": "number" }, "description": "派生残差（接触/事件/末端误差）" }
+      }
+    },
+    "channel": {
+      "type": "object",
+      "required": ["shape", "dtype"],
+      "additionalProperties": false,
+      "properties": {
+        "shape": { "type": "array", "items": { "type": "integer" } },
+        "dtype": { "enum": ["f16", "f32", "f64", "u8", "i32"] },
+        "encoding": { "enum": ["xyzw", "wxyz"] },
+        "data": {},
+        "path": { "type": "string" },
+        "key": { "type": "string" },
+        "space": { "enum": ["world", "local", "parent", "normalized"], "default": "local" },
+        "interpolation": { "enum": ["linear", "step", "cubic"], "default": "linear" }
+      }
+    }
+  }
+}

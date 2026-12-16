@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/umf/1.0.0/dcc-mapping-profile.schema.json",
+  "title": "DCC Controller Mapping Profile 1.0",
+  "description": "『统一骨架关节 ↔ 某个 DCC 中某个绑定的控制器属性』的映射档案。一个绑定一份档案，可版本化、可回滚、可随绑定文件一起分发（放在 rig 的资产目录或插件配置中）。",
+  "type": "object",
+  "required": ["profile_id", "version", "target_dcc", "target_rig", "skeleton_template_id", "joint_map", "layer"],
+  "additionalProperties": false,
+  "properties": {
+    "profile_id": { "type": "string", "description": "全局唯一，建议 <dcc>.<studio>.<rig_name>@<semver>" },
+    "version": { "type": "string" },
+    "skeleton_profile_ref": { "type": "string", "description": "v1.1 拆分：本文件描述 RigProfile（某 DCC 的某绑定），必须引用一份 SkeletonProfile id；角色骨架语义不在此重复" },
+    "created_utc": { "type": "string", "format": "date-time" },
+    "author": { "type": "string" },
+    "target_dcc": { "enum": ["maya", "3dsmax", "blender", "motionbuilder", "unity", "unreal", "usd"] },
+    "dcc_version_range": { "type": "string", "description": "如 '2022-2026' 或 '4.2-4.5'" },
+    "target_rig": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "rig_type": { "enum": ["fk", "ik", "fk_ik_switch", "biped", "rigify", "auto_rig_pro", "humanoid_hik", "custom"] },
+        "root_node": { "type": "string", "description": "Maya 的顶层 transform / Max 的 Bip01 / Blender 的 Armature object" },
+        "namespace": { "type": "string" },
+        "unit_scale_to_m": { "type": "number", "default": 1.0, "description": "目标场景单位相对米的换算；3ds Max 常见 cm" },
+        "bone_orientation": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "绑定骨骼轴约定：bone_axis(x/y/z)、up 轴、roll 参考，用于 aim 类重定向"
+        },
+        "rest_pose_hash": { "type": "string", "description": "绑定 rest 变换的哈希；绑定改版即失效，用于强制重新校准" },
+        "finger_support": { "type": "boolean", "default": false },
+        "face_support": { "type": "boolean", "default": false }
+      }
+    },
+    "skeleton_template_id": { "type": "string" },
+    "joint_map": {
+      "type": "array",
+      "description": "按 CST 关节逐条映射；未列出的关节表示该绑定不支持，由下游做链式重采样补齐",
+      "items": {
+        "type": "object",
+        "required": ["cst_joint", "target"],
+        "additionalProperties": false,
+        "properties": {
+          "cst_joint": { "type": "string" },
+          "target": {
+            "type": "object",
+            "required": ["node"],
+            "additionalProperties": false,
+            "properties": {
+              "node": { "type": "string", "description": "控制器/关节对象名" },
+              "attribute": { "type": "string", "default": "rotate", "description": "Maya 支持 rotate/translate/自定义属性；Blender 支持 rotation_quaternion/rotation_euler；Max 用控制器名" },
+              "channel": { "enum": ["rotation", "translation", "both"], "default": "rotation" },
+              "space": { "enum": ["local", "parent", "world"], "default": "local" },
+              "axis_map": { "type": "string", "default": "XYZ", "description": "例如 'XZY'、'-XZY'，用于轴序/符号修正" },
+              "rest_offset_q": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "标定的静置偏移四元数 wxyz" },
+              "rest_offset_t": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+              "scale": { "type": "number", "default": 1.0, "description": "位移类通道的尺度因子（cm/m 等）" },
+              "sign": { "type": "number", "enum": [-1, 1], "default": 1 },
+              "role": { "enum": ["deform", "driver", "ik_target", "pole_vector", "switch", "custom_prop"] },
+              "fallback": { "type": "string", "description": "不支持时的近似节点（例如用 lowerarm 代替 twist 骨）" },
+              "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "chain_resampling": {
+      "type": "array",
+      "description": "源链与目标链骨骼数不一致时的重采样规则",
+      "items": {
+        "type": "object",
+        "required": ["cst_chain", "target_chain"],
+        "additionalProperties": false,
+        "properties": {
+          "cst_chain": { "type": "array", "items": { "type": "string" } },
+          "target_chain": { "type": "array", "items": { "type": "string" } },
+          "method": { "enum": ["slerp_cumulative", "length_parameterized", "manual"], "default": "slerp_cumulative" }
+        }
+      }
+    },
+    "foot_control": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "脚部控制结构（RigProfile 专属）。注意：反转脚是**绑定控制机制**，不是动作数据；UMF 数据永远是 ankle→ball→toe 的正向解剖链，反转在适配器内完成。",
+      "properties": {
+        "mode": { "enum": ["forward", "reverse_foot", "custom"], "default": "forward" },
+        "pivot_order": { "type": "array", "items": { "enum": ["heel", "ball", "toe"] }, "default": ["heel", "ball", "toe"], "description": "脚掌滚动的枢轴顺序（heel strike → foot flat → toe off）" },
+        "controls": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "阶段 → 控制器/骨骼名：ankle / heel / ball / toe / knee_pole"
+        },
+        "roll_attributes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "pivot"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "pivot": { "enum": ["heel", "ball", "toe", "ankle"] },
+              "range_deg": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "affects": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "description": "如 foot_roll / heel_roll / toe_roll 等自定义属性及其枢轴"
+        },
+        "inversion": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "method": { "enum": ["none", "reverse_chain", "numerical"], "default": "none" },
+            "apply_on": { "enum": ["bake", "runtime"], "default": "bake" },
+            "notes": { "type": "string", "description": "反向链求逆的注意事项（父链方向、欧拉顺序、gimbal）" }
+          }
+        },
+        "synthesized": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "源数据缺失、由适配器推断的节点（如 SMPL 无 ball/toe，按足长比例合成并标记 inferred）"
+        },
+        "foot_bone_direction": { "type": "string", "description": "绑定中 foot 骨骼的指向约定（如 'ankle→toe' 或 '反向指向脚跟'），用于轴映射而非拓扑" }
+      }
+    },
+    "layer": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "default": "{rig}_RETARGET_{source}" },
+        "blend_mode": { "enum": ["additive", "override", "replace", "combine"], "description": "Maya additive/override；Blender NLA ADD/REPLACE/COMBINE；Max 由层实现决定" },
+        "default_weight": { "type": "number", "default": 1.0 },
+        "weight_attribute": { "type": "string", "description": "暴露给用户的权重属性名，便于做风格滑杆" },
+        "color": { "type": "string" },
+        "group_by": { "enum": ["joint", "chain", "all"], "default": "chain" },
+        "style_param_slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["param_id", "attribute"],
+            "additionalProperties": false,
+            "properties": {
+              "param_id": { "type": "string", "description": "SPS 参数 id，如 energy / snappiness" },
+              "attribute": { "type": "string", "description": "暴露给动画师的控制器属性名" },
+              "min": { "type": "number", "default": 0 },
+              "max": { "type": "number", "default": 1 },
+              "default": { "type": "number", "default": 0.5 }
+            }
+          }
+        }
+      }
+    },
+    "dcc_specific": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Maya: animLayer/namespace；3ds Max: biped 节点前缀/层名；Blender: armature 名/NLA track 名；UE: IK Rig asset 路径"
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expected_joint_count": { "type": "integer" },
+        "rest_pose_check": { "type": "boolean", "default": true },
+        "tolerance_deg": { "type": "number", "default": 0.5 },
+        "known_issues": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

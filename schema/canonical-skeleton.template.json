@@ -1,0 +1,129 @@
+{
+  "$comment": "Canonical Skeleton Template (CST) v1.0 — 统一骨架模板。所有关节均为『语义关节』，不含具体绑定命名。parent 以 name 引用，数组顺序即求值顺序（父在子前）。t/q 为单位米/xyzw 单位四元数的 rest（bind）局部变换。motion_root 为独立运动根（承担水平轨迹与朝向，不参与蒙皮），pelvis 承担高度与剩余姿态。",
+  "template_id": "CST-1.0",
+  "version": "1.1.0",
+  "up_axis": "Y",
+  "forward_axis": "Z",
+  "handedness": "right",
+  "unit": "m",
+  "rest_pose": "T-pose",
+  "rotation_encoding": "quat_xyzw",
+  "root_joint": "motion_root",
+  "markers": ["HeadEnd", "HandEnd_L", "HandEnd_R", "Toe_L", "Toe_R", "Heel_L", "Heel_R"],
+  "tiers": {
+    "core": "22 deform bones / 29 markers+bones / 30 nodes（含 motion_root），覆盖 SMPL / Mixamo / Biped / VRM / UE5 共同子集",
+    "std": "52 deform bones / 60 nodes = core + 30 手指（可选，缺失用 valid_mask 标记）",
+    "full": "55 deform bones / 63 nodes = std + eyes / jaw（面部可选扩展）"
+  },
+  "joints": [
+    { "name": "motion_root", "semantic": "motion_root", "parent": null,    "side": "center", "tier": "core", "rest": { "t": [0.0, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["tx", "ty", "tz", "rx", "ry", "rz"], "role": "root", "skinning": false },
+    { "name": "Hips",        "semantic": "hips",        "parent": "motion_root", "side": "center", "tier": "core", "rest": { "t": [0.0, 1.00, 0.0], "q": [0, 0, 0, 1] }, "dof": ["tx", "ty", "tz", "rx", "ry", "rz"], "role": "deform" },
+    { "name": "Spine1",      "semantic": "spine_lower", "parent": "Hips",  "side": "center", "tier": "core", "rest": { "t": [0.0, 0.10, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Spine2",      "semantic": "spine_mid",   "parent": "Spine1","side": "center", "tier": "core", "rest": { "t": [0.0, 0.12, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Spine3",      "semantic": "spine_upper", "parent": "Spine2","side": "center", "tier": "core", "rest": { "t": [0.0, 0.12, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Neck",        "semantic": "neck",        "parent": "Spine3","side": "center", "tier": "core", "rest": { "t": [0.0, 0.10, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"], "limits": { "rx": [-45, 45], "ry": [-80, 80], "rz": [-40, 40] } },
+    { "name": "Head",        "semantic": "head",        "parent": "Neck",  "side": "center", "tier": "core", "rest": { "t": [0.0, 0.08, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"], "limits": { "rx": [-40, 40], "ry": [-70, 70], "rz": [-35, 35] } },
+    { "name": "HeadEnd",     "semantic": "head_end",    "parent": "Head",  "side": "center", "tier": "core", "rest": { "t": [0.0, 0.18, 0.0], "q": [0, 0, 0, 1] }, "role": "tip" },
+
+    { "name": "Clavicle_L",  "semantic": "clavicle",    "parent": "Spine3","side": "left",   "tier": "core", "rest": { "t": [0.04, 0.10, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "UpperArm_L",  "semantic": "upper_arm",   "parent": "Clavicle_L", "side": "left", "tier": "core", "rest": { "t": [0.16, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "LowerArm_L",  "semantic": "lower_arm",   "parent": "UpperArm_L", "side": "left", "tier": "core", "rest": { "t": [0.28, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"], "limits": { "rx": [0, 145] } },
+    { "name": "Hand_L",      "semantic": "hand",        "parent": "LowerArm_L", "side": "left", "tier": "core", "rest": { "t": [0.26, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "HandEnd_L",   "semantic": "hand_end",    "parent": "Hand_L", "side": "left",  "tier": "core", "rest": { "t": [0.09, 0.0, 0.0], "q": [0, 0, 0, 1] }, "role": "tip" },
+
+    { "name": "Thumb1_L", "semantic": "finger_thumb_1", "parent": "Hand_L", "side": "left", "tier": "std", "rest": { "t": [0.02, -0.02, 0.02], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Thumb2_L", "semantic": "finger_thumb_2", "parent": "Thumb1_L", "side": "left", "tier": "std", "rest": { "t": [0.035, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Thumb3_L", "semantic": "finger_thumb_3", "parent": "Thumb2_L", "side": "left", "tier": "std", "rest": { "t": [0.030, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Index1_L", "semantic": "finger_index_1", "parent": "Hand_L", "side": "left", "tier": "std", "rest": { "t": [0.085, 0.005, 0.008], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Index2_L", "semantic": "finger_index_2", "parent": "Index1_L", "side": "left", "tier": "std", "rest": { "t": [0.040, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Index3_L", "semantic": "finger_index_3", "parent": "Index2_L", "side": "left", "tier": "std", "rest": { "t": [0.030, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Middle1_L", "semantic": "finger_middle_1", "parent": "Hand_L", "side": "left", "tier": "std", "rest": { "t": [0.088, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Middle2_L", "semantic": "finger_middle_2", "parent": "Middle1_L", "side": "left", "tier": "std", "rest": { "t": [0.045, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Middle3_L", "semantic": "finger_middle_3", "parent": "Middle2_L", "side": "left", "tier": "std", "rest": { "t": [0.035, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Ring1_L", "semantic": "finger_ring_1", "parent": "Hand_L", "side": "left", "tier": "std", "rest": { "t": [0.083, 0.0, -0.010], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Ring2_L", "semantic": "finger_ring_2", "parent": "Ring1_L", "side": "left", "tier": "std", "rest": { "t": [0.042, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Ring3_L", "semantic": "finger_ring_3", "parent": "Ring2_L", "side": "left", "tier": "std", "rest": { "t": [0.032, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Pinky1_L", "semantic": "finger_pinky_1", "parent": "Hand_L", "side": "left", "tier": "std", "rest": { "t": [0.075, 0.0, -0.020], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Pinky2_L", "semantic": "finger_pinky_2", "parent": "Pinky1_L", "side": "left", "tier": "std", "rest": { "t": [0.035, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Pinky3_L", "semantic": "finger_pinky_3", "parent": "Pinky2_L", "side": "left", "tier": "std", "rest": { "t": [0.025, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+
+    { "name": "Thigh_L", "semantic": "upper_leg", "parent": "Hips", "side": "left", "tier": "core", "rest": { "t": [0.09, -0.04, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"], "limits": { "rx": [-120, 45] } },
+    { "name": "Calf_L",  "semantic": "lower_leg", "parent": "Thigh_L", "side": "left", "tier": "core", "rest": { "t": [0.0, -0.42, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx"], "limits": { "rx": [0, 150] } },
+    { "name": "Foot_L",  "semantic": "foot",      "parent": "Calf_L", "side": "left", "tier": "core", "rest": { "t": [0.0, -0.40, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"], "limits": { "rx": [-50, 50] } },
+    { "name": "Ball_L",  "semantic": "toe_base",  "parent": "Foot_L", "side": "left", "tier": "core", "rest": { "t": [0.0, -0.02, 0.10], "q": [0, 0, 0, 1] }, "dof": ["rx"], "limits": { "rx": [-30, 60] } },
+    { "name": "Toe_L",   "semantic": "toe_end",   "parent": "Ball_L", "side": "left", "tier": "core", "rest": { "t": [0.0, 0.0, 0.05], "q": [0, 0, 0, 1] }, "role": "tip" },
+    { "name": "Heel_L",  "semantic": "heel",      "parent": "Foot_L", "side": "left", "tier": "core", "rest": { "t": [0.0, -0.03, -0.06], "q": [0, 0, 0, 1] }, "role": "tip", "skinning": false },
+
+    { "name": "Clavicle_R", "semantic": "clavicle",  "parent": "Spine3", "side": "right", "tier": "core", "rest": { "t": [-0.04, 0.10, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "UpperArm_R", "semantic": "upper_arm", "parent": "Clavicle_R", "side": "right", "tier": "core", "rest": { "t": [-0.16, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "LowerArm_R", "semantic": "lower_arm", "parent": "UpperArm_R", "side": "right", "tier": "core", "rest": { "t": [-0.28, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"], "limits": { "rx": [0, 145] } },
+    { "name": "Hand_R",     "semantic": "hand",      "parent": "LowerArm_R", "side": "right", "tier": "core", "rest": { "t": [-0.26, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "HandEnd_R",  "semantic": "hand_end",  "parent": "Hand_R", "side": "right", "tier": "core", "rest": { "t": [-0.09, 0.0, 0.0], "q": [0, 0, 0, 1] }, "role": "tip" },
+
+    { "name": "Thumb1_R", "semantic": "finger_thumb_1", "parent": "Hand_R", "side": "right", "tier": "std", "rest": { "t": [-0.02, -0.02, 0.02], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Thumb2_R", "semantic": "finger_thumb_2", "parent": "Thumb1_R", "side": "right", "tier": "std", "rest": { "t": [-0.035, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Thumb3_R", "semantic": "finger_thumb_3", "parent": "Thumb2_R", "side": "right", "tier": "std", "rest": { "t": [-0.030, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Index1_R", "semantic": "finger_index_1", "parent": "Hand_R", "side": "right", "tier": "std", "rest": { "t": [-0.085, 0.005, 0.008], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Index2_R", "semantic": "finger_index_2", "parent": "Index1_R", "side": "right", "tier": "std", "rest": { "t": [-0.040, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Index3_R", "semantic": "finger_index_3", "parent": "Index2_R", "side": "right", "tier": "std", "rest": { "t": [-0.030, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Middle1_R", "semantic": "finger_middle_1", "parent": "Hand_R", "side": "right", "tier": "std", "rest": { "t": [-0.088, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Middle2_R", "semantic": "finger_middle_2", "parent": "Middle1_R", "side": "right", "tier": "std", "rest": { "t": [-0.045, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Middle3_R", "semantic": "finger_middle_3", "parent": "Middle2_R", "side": "right", "tier": "std", "rest": { "t": [-0.035, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Ring1_R", "semantic": "finger_ring_1", "parent": "Hand_R", "side": "right", "tier": "std", "rest": { "t": [-0.083, 0.0, -0.010], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Ring2_R", "semantic": "finger_ring_2", "parent": "Ring1_R", "side": "right", "tier": "std", "rest": { "t": [-0.042, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Ring3_R", "semantic": "finger_ring_3", "parent": "Ring2_R", "side": "right", "tier": "std", "rest": { "t": [-0.032, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Pinky1_R", "semantic": "finger_pinky_1", "parent": "Hand_R", "side": "right", "tier": "std", "rest": { "t": [-0.075, 0.0, -0.020], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Pinky2_R", "semantic": "finger_pinky_2", "parent": "Pinky1_R", "side": "right", "tier": "std", "rest": { "t": [-0.035, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+    { "name": "Pinky3_R", "semantic": "finger_pinky_3", "parent": "Pinky2_R", "side": "right", "tier": "std", "rest": { "t": [-0.025, 0.0, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"] },
+
+    { "name": "Thigh_R", "semantic": "upper_leg", "parent": "Hips", "side": "right", "tier": "core", "rest": { "t": [-0.09, -0.04, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"], "limits": { "rx": [-120, 45] } },
+    { "name": "Calf_R",  "semantic": "lower_leg", "parent": "Thigh_R", "side": "right", "tier": "core", "rest": { "t": [0.0, -0.42, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx"], "limits": { "rx": [0, 150] } },
+    { "name": "Foot_R",  "semantic": "foot",      "parent": "Calf_R", "side": "right", "tier": "core", "rest": { "t": [0.0, -0.40, 0.0], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry", "rz"], "limits": { "rx": [-50, 50] } },
+    { "name": "Ball_R",  "semantic": "toe_base",  "parent": "Foot_R", "side": "right", "tier": "core", "rest": { "t": [0.0, -0.02, 0.10], "q": [0, 0, 0, 1] }, "dof": ["rx"], "limits": { "rx": [-30, 60] } },
+    { "name": "Toe_R",   "semantic": "toe_end",   "parent": "Ball_R", "side": "right", "tier": "core", "rest": { "t": [0.0, 0.0, 0.05], "q": [0, 0, 0, 1] }, "role": "tip" },
+    { "name": "Heel_R",  "semantic": "heel",      "parent": "Foot_R", "side": "right", "tier": "core", "rest": { "t": [0.0, -0.03, -0.06], "q": [0, 0, 0, 1] }, "role": "tip", "skinning": false },
+
+    { "name": "Eye_L", "semantic": "eye", "parent": "Head", "side": "left", "tier": "full", "rest": { "t": [0.032, 0.06, 0.075], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry"] },
+    { "name": "Eye_R", "semantic": "eye", "parent": "Head", "side": "right", "tier": "full", "rest": { "t": [-0.032, 0.06, 0.075], "q": [0, 0, 0, 1] }, "dof": ["rx", "ry"] },
+    { "name": "Jaw",   "semantic": "jaw", "parent": "Head", "side": "center", "tier": "full", "rest": { "t": [0.0, -0.02, 0.06], "q": [0, 0, 0, 1] }, "dof": ["rx"] }
+  ],
+  "chains": {
+    "spine": ["Hips", "Spine1", "Spine2", "Spine3", "Neck", "Head"],
+    "arm_l": ["Clavicle_L", "UpperArm_L", "LowerArm_L", "Hand_L"],
+    "leg_l": ["Thigh_L", "Calf_L", "Foot_L", "Ball_L"],
+    "arm_r": ["Clavicle_R", "UpperArm_R", "LowerArm_R", "Hand_R"],
+    "leg_r": ["Thigh_R", "Calf_R", "Foot_R", "Ball_R"]
+  },
+  "foot_chains": {
+    "left": ["Foot_L", "Ball_L", "Toe_L"],
+    "right": ["Foot_R", "Ball_R", "Toe_R"]
+  },
+  "contact_points": {
+    "heel": ["Heel_L", "Heel_R"],
+    "ball": ["Ball_L", "Ball_R"],
+    "toe": ["Toe_L", "Toe_R"],
+    "foot_roll_pivot_order": ["heel", "ball", "toe"]
+  },
+  "hand_chains": {
+    "left": ["Hand_L", "Thumb1_L", "Thumb2_L", "Thumb3_L", "Index1_L", "Index2_L", "Index3_L", "Middle1_L", "Middle2_L", "Middle3_L", "Ring1_L", "Ring2_L", "Ring3_L", "Pinky1_L", "Pinky2_L", "Pinky3_L"],
+    "right": ["Hand_R", "Thumb1_R", "Thumb2_R", "Thumb3_R", "Index1_R", "Index2_R", "Index3_R", "Middle1_R", "Middle2_R", "Middle3_R", "Ring1_R", "Ring2_R", "Ring3_R", "Pinky1_R", "Pinky2_R", "Pinky3_R"]
+  },
+  "extensions": {
+    "fingers": { "tier": "std", "joints_per_hand": 15, "required": false, "note": "缺失时 valid_mask=0；风格/评测默认排除手指" },
+    "foot_detail": { "tier": "core", "bones": ["Ball"], "markers": ["Toe", "Heel"], "note": "Ball 为骨骼（脚掌滚动/接触相位需要），Toe/Heel 为标记点" },
+    "face": { "tier": "full", "required": false }
+  },
+  "end_effectors": ["Hand_L", "Hand_R", "Ball_L", "Ball_R", "HeadEnd"],
+  "contact_candidates": ["Heel_L", "Foot_L", "Ball_L", "Toe_L", "Heel_R", "Foot_R", "Ball_R", "Toe_R", "Hand_L", "Hand_R"],
+  "morphology_channels": [
+    { "id": "height", "type": "absolute", "unit": "m" },
+    { "id": "head_ratio", "type": "ratio_of_height", "bones": ["Neck", "Head"] },
+    { "id": "torso_ratio", "type": "ratio_of_height", "bones": ["Spine1", "Spine2", "Spine3"] },
+    { "id": "leg_ratio", "type": "ratio_of_height", "bones": ["Thigh_L", "Calf_L", "Thigh_R", "Calf_R"] },
+    { "id": "arm_ratio", "type": "ratio_of_height", "bones": ["UpperArm_L", "LowerArm_L", "UpperArm_R", "LowerArm_R"] },
+    { "id": "shoulder_width", "type": "absolute_or_ratio", "bones": ["Clavicle_L", "Clavicle_R"] },
+    { "id": "hip_width", "type": "absolute_or_ratio", "bones": ["Thigh_L", "Thigh_R"] },
+    { "id": "foot_size", "type": "absolute_or_ratio", "bones": ["Foot_L", "Ball_L", "Foot_R", "Ball_R"] },
+    { "id": "mass_proxy", "type": "derived", "formula": "height * shoulder_width * hip_width", "optional": true }
+  ]
+}
